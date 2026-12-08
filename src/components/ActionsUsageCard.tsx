@@ -158,7 +158,7 @@ export const AccountUsageCard: React.FC<AccountUsageCardProps> = ({
           </span>
           {usage.aggregationMode === 'private-only' && (
             <span
-              className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium shrink-0"
+              className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium shrink-0 whitespace-nowrap"
               title="Public リポジトリの無料実行時間を除外して集計しています"
             >
               Private のみ
@@ -166,7 +166,7 @@ export const AccountUsageCard: React.FC<AccountUsageCardProps> = ({
           )}
           {usage.aggregationMode === 'gross-fallback' && (
             <span
-              className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium shrink-0"
+              className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium shrink-0 whitespace-nowrap"
               title="詳細明細を取得できないため Public リポジトリの稼働時間も含まれています"
             >
               Public 含む
@@ -472,7 +472,7 @@ export const ActionsUsageCard: React.FC<ActionsUsageCardProps> = ({
                       <Info className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                       GitHub API の集計仕様について
                     </span>
-                    GitHub 公式の課金 API (Usage Summary) の仕様上、パブリックリポジトリでの無料実行時間も含んだ総稼働時間が集計されます。また、無料枠の消費計算には各 OS の消費倍率（Ubuntu: 1倍、macOS: 10倍、Windows: 2倍）が適用されています。
+                    明細版 Billing API とリポジトリ公開設定（GraphQL）を用いて Public リポジトリの無料実行時間を除外し、Private リポジトリ分のみを集計しています（詳細取得不可時は Usage Summary にフォールバックし Public 含む合算値となります）。また、無料枠の消費計算には各 OS の消費倍率（Ubuntu: 1倍、macOS: 10倍、Windows: 2倍）が適用されています。
                   </span>
                 </span>
               </p>

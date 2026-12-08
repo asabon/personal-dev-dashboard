@@ -70,15 +70,23 @@ export async function validateToken(pat: string): Promise<{ username: string; av
 
 const REPO_VISIBILITY_CACHE_TTL_MS = 30 * 60 * 1000;
 const REPO_VISIBILITY_CHUNK_SIZE = 30;
-const repositoryVisibilityCache = new Map<string, { isPrivate: boolean; fetchedAt: number }>();
+const repositoryVisibilityCache = new Map<
+  string,
+  { pat: string; isPrivate: boolean; fetchedAt: number }
+>();
+let repositoryVisibilityCacheGeneration = 0;
 
 /**
- * テスト用: リポジトリ公開状態キャッシュをクリアする
+ * リポジトリ公開状態キャッシュをクリアする（手動更新・ログアウト・テスト用）
  */
 export function clearRepositoryVisibilityCache(): void {
+  repositoryVisibilityCacheGeneration += 1;
   repositoryVisibilityCache.clear();
 }
 
+/**
+ * Actions 使用量明細アイテムが分数ベースの Actions 項目かを判定する
+ */
 function isActionsMinuteItem(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
   if (item.product && String(item.product).toLowerCase() !== 'actions') {
@@ -90,6 +98,9 @@ function isActionsMinuteItem(item: any): boolean {
   return true;
 }
 
+/**
+ * 明細アイテム群から OS ごとの実稼働時間と倍率換算合計分を算出する
+ */
 function aggregateActionsUsageItems(items: any[]): {
   totalMinutes: number;
   ubuntuMinutes: number;
@@ -126,6 +137,9 @@ function aggregateActionsUsageItems(items: any[]): {
   return { totalMinutes, ubuntuMinutes, macMinutes, windowsMinutes };
 }
 
+/**
+ * `owner/repo` 形式のリポジトリ名を正規化キーと owner/name に分解する
+ */
 function parseRepoFullName(fullName: unknown): { key: string; owner: string; name: string } | null {
   if (typeof fullName !== 'string') return null;
   const trimmed = fullName.trim();
@@ -134,7 +148,7 @@ function parseRepoFullName(fullName: unknown): { key: string; owner: string; nam
   const owner = trimmed.slice(0, slashIdx);
   const name = trimmed.slice(slashIdx + 1);
   if (!owner || !name || name.includes('/')) return null;
-  return { key: trimmed, owner, name };
+  return { key: trimmed.toLowerCase(), owner, name };
 }
 
 /**
@@ -144,6 +158,8 @@ async function fetchRepositoryVisibilityMap(
   pat: string,
   repoFullNames: string[]
 ): Promise<{ map: Map<string, boolean>; failed: boolean }> {
+  const trimmedPat = pat.trim();
+  const cacheGeneration = repositoryVisibilityCacheGeneration;
   const result = new Map<string, boolean>();
   const now = Date.now();
   const uncached: { key: string; owner: string; name: string }[] = [];
@@ -155,7 +171,11 @@ async function fetchRepositoryVisibilityMap(
     seen.add(parsed.key);
 
     const cached = repositoryVisibilityCache.get(parsed.key);
-    if (cached && now - cached.fetchedAt < REPO_VISIBILITY_CACHE_TTL_MS) {
+    if (
+      cached &&
+      cached.pat === trimmedPat &&
+      now - cached.fetchedAt < REPO_VISIBILITY_CACHE_TTL_MS
+    ) {
       result.set(parsed.key, cached.isPrivate);
     } else {
       uncached.push(parsed);
@@ -186,7 +206,7 @@ async function fetchRepositoryVisibilityMap(
       const res = await fetch('https://api.github.com/graphql', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${pat.trim()}`,
+          Authorization: `Bearer ${trimmedPat}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ query, variables }),
@@ -211,7 +231,13 @@ async function fetchRepositoryVisibilityMap(
         const node = data[`repo${idx}`];
         if (node && typeof node.isPrivate === 'boolean') {
           result.set(repo.key, node.isPrivate);
-          repositoryVisibilityCache.set(repo.key, { isPrivate: node.isPrivate, fetchedAt });
+          if (cacheGeneration === repositoryVisibilityCacheGeneration) {
+            repositoryVisibilityCache.set(repo.key, {
+              pat: trimmedPat,
+              isPrivate: node.isPrivate,
+              fetchedAt,
+            });
+          }
         }
       });
     } catch {
@@ -222,6 +248,9 @@ async function fetchRepositoryVisibilityMap(
   return { map: result, failed: anyChunkFailed };
 }
 
+/**
+ * 集計済み統計から ActionsUsage レスポンスオブジェクトを組み立てる
+ */
 function buildActionsUsageResult(
   stats: { totalMinutes: number; ubuntuMinutes: number; macMinutes: number; windowsMinutes: number },
   includedMinutes: number,
@@ -256,6 +285,9 @@ function buildActionsUsageResult(
   };
 }
 
+/**
+ * サマリー API レスポンスを ActionsUsage モデルへ変換する
+ */
 function parseActionsUsageResponse(
   data: any,
   accountName?: string,
@@ -339,7 +371,7 @@ async function fetchBillingUsagePrivateOnly(
   const publicItems: any[] = [];
 
   for (const item of actionItems) {
-    const repoKey = typeof item.repositoryName === 'string' ? item.repositoryName.trim() : '';
+    const repoKey = typeof item.repositoryName === 'string' ? item.repositoryName.trim().toLowerCase() : '';
     // Public と確定できたもの (isPrivate === false) のみ除外し、不明分は安全側として集計に含める
     if (repoKey && visibilityMap.get(repoKey) === false) {
       publicItems.push(item);
@@ -348,23 +380,37 @@ async function fetchBillingUsagePrivateOnly(
     }
   }
 
+  const includedMinutes = data.included_minutes || 2000;
+  if (graphQlFailed) {
+    // 公開判定の一部または全部に失敗した場合は、モード表示と整合させるため全明細合算の gross-fallback とする
+    const grossStats = aggregateActionsUsageItems(actionItems);
+    return buildActionsUsageResult(
+      grossStats,
+      includedMinutes,
+      accountName,
+      accountType,
+      'gross-fallback'
+    );
+  }
+
   const privateStats = aggregateActionsUsageItems(privateOrUnknownItems);
   const publicStats = aggregateActionsUsageItems(publicItems);
-  const includedMinutes = data.included_minutes || 2000;
   const grossTotalMinutesUsed = privateStats.totalMinutes + publicStats.totalMinutes;
-  const aggregationMode: ActionsUsageAggregationMode = graphQlFailed ? 'gross-fallback' : 'private-only';
 
   return buildActionsUsageResult(
     privateStats,
     includedMinutes,
     accountName,
     accountType,
-    aggregationMode,
+    'private-only',
     grossTotalMinutesUsed,
     publicStats.totalMinutes
   );
 }
 
+/**
+ * ユーザー / Organization 共通の Actions 使用量取得（明細版優先 + サマリー版フォールバック）
+ */
 async function fetchAccountActionsUsage(
   pat: string,
   scopePath: string,

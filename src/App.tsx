@@ -7,6 +7,7 @@ import type {
 } from './types';
 import { loadSettings, saveSettings, clearSettings, createDefaultSettings } from './services/storage';
 import {
+  clearRepositoryVisibilityCache,
   clearWorkflowRunsCache,
   fetchRepositoryPRs,
   fetchViewerOwnedRepositoriesAndPRs,
@@ -250,6 +251,7 @@ export function App() {
 
     if (!isSilent) {
       clearWorkflowRunsCache();
+      clearRepositoryVisibilityCache();
       setState((prev) => ({ ...prev, isRefreshing: true }));
     }
 
@@ -492,6 +494,7 @@ export function App() {
       refreshGenerationRef.current += 1;
       clearSettings();
       clearWorkflowRunsCache();
+      clearRepositoryVisibilityCache();
       setSettings({
         ...createDefaultSettings(),
       });

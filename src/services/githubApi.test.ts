@@ -180,10 +180,17 @@ describe('githubApi - Actions 使用量および倍率計算テスト', () => {
 
     // 2 回目はリポジトリ公開状態キャッシュが効くため GraphQL を呼ばない
     await fetchActionsUsage(TEST_PAT, 'testuser');
-    const graphQlCalls = fetchMock.mock.calls.filter(
+    let graphQlCalls = fetchMock.mock.calls.filter(
       (call) => call[0] === 'https://api.github.com/graphql'
     );
     expect(graphQlCalls).toHaveLength(1);
+
+    // 異なる PAT では別ユーザー/別権限の可能性があるためキャッシュを使わず GraphQL を再実行する
+    await fetchActionsUsage('ghp_ANOTHER_TOKEN_99999', 'testuser');
+    graphQlCalls = fetchMock.mock.calls.filter(
+      (call) => call[0] === 'https://api.github.com/graphql'
+    );
+    expect(graphQlCalls).toHaveLength(2);
   });
 
   it('削除済みリポジトリ（GraphQL null）や repositoryName 欠損項目は安全側として集計に含めること', async () => {
