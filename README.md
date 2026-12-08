@@ -57,11 +57,10 @@
   - 当日の暦日進捗に応じた「本日目安」インジケーターと、消費ペース判定（`順調` / `やや速い` / `ハイペース` / `残り僅か`）を自動表示。
   - OS 別（Ubuntu / macOS / Windows）の実稼働時間内訳も確認可能。
 
-> [!IMPORTANT]
-> **GitHub Actions 使用量の集計仕様（制約事項）について**  
-> 本アプリケーションが表示する Actions 使用量は、GitHub 公式 API（`billing/usage/summary`）から取得した **「パブリックおよびプライベートリポジトリを合算した総稼働時間（Gross Metered Usage）」** に基づいて算出されています。  
-> GitHub Web サイトの Billing 画面に表示される無料枠ゲージ（プライベートリポジトリのみを対象とした Included minutes）とは異なり、**パブリックリポジトリでの無料実行時間も合算されてカウントされます**（GitHub 公式 API 仕様上の制約です）。  
-> そのため、本ダッシュボードの残り枠やペース判定は、**「月間 2,000 分のクォータを基準とした全体の稼働ペース管理の目安」** としてご活用ください。
+> [!NOTE]
+> **GitHub Actions 使用量の集計仕様について**  
+> 本アプリケーションは明細版 Billing API（`billing/usage`）と GraphQL の公開設定判定（`isPrivate`）を用いて、**Public と確認できたリポジトリの無料実行時間を除外** して無料枠消費量を集計します（カード上に `Public 除外` バッジを表示し、除外された Public 分と総計も確認できます）。  
+> リポジトリ名不明・削除済みリポジトリ等は安全側として集計に含まれ、権限や環境により明細版 API や公開判定が利用できない場合は自動的に `billing/usage/summary` へフォールバック（`Public 含む` バッジ表示）します。
 
 - **⚡ Actions Status (リポジトリ横断のワークフロー稼働・障害監視)**:
   - 監視対象リポジトリすべての Actions ワークフロー（`push`, `release`, `pull_request`, `schedule`, `workflow_dispatch` 等）を横断監視。

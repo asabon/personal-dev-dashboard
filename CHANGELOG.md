@@ -4,6 +4,24 @@ Personal Dev Dashboard のリリースごとの変更履歴です。
 
 ---
 
+## [v1.8.0] - 2026-12-08
+
+### 🚀 新機能 / Features
+
+- **Actions Usage の集計から Public リポジトリの無料実行時間を除外** (#73, #74)
+  - 従来のサマリー API（`billing/usage/summary`）に加え、明細版 Billing Usage API（`billing/usage`）と GraphQL のエイリアスクエリによる公開状態（`isPrivate`）一括判定を組み合わせ、**Public と確認できたリポジトリの無料実行時間を除外** して無料枠消費の実態に近い数値を表示するよう改善しました。
+  - リポジトリの公開状態判定には PAT スコープおよび世代ガード付きのインメモリキャッシュ（TTL 30 分）を導入し、API レート制限の消費を抑えつつログアウト・手動更新時の安全性を確保しました。
+  - 明細版 API が利用できない環境や公開判定失敗時は自動的に従来の `billing/usage/summary` へフォールバックし、リポジトリ名欠損・削除済み等の不明分は安全側として集計に含めます。
+  - `ActionsUsage` カード上に集計状態バッジ（`Public 除外` / `Public 含む`）および除外された Public 分・総計の補足表示を追加しました。
+
+### 📖 ドキュメント・開発基盤 / Documentation & Developer Experience
+
+- **AI レビュー連携ワークフローと `agent-devflow` 設定の整備** (#72, #75)
+  - PR の AI レビュー状態に応じて `ai: not-reviewed` / `ai: changes-requested` / `ai: approved` ラベルを自動更新する GitHub Actions ワークフロー（`.github/workflows/ai-review-status.yml`）を導入しました。
+  - `agent-devflow` スキル用のプロジェクトバインディング設定（`.flow/agent-devflow/project.md`）を追加しました。
+
+---
+
 ## [v1.7.0] - 2026-11-07
 
 ### 🚀 新機能 / Features
