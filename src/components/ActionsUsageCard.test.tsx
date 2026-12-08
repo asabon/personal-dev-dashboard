@@ -435,7 +435,9 @@ describe('ActionsUsageCard', () => {
 
       expect(screen.getByText('Public 含む')).toBeInTheDocument();
       expect(
-        screen.getByText(/詳細明細を取得できないため、Public リポジトリの稼働時間も含まれています。/)
+        screen.getByText(
+          /詳細明細またはリポジトリの公開設定を取得できないため、Public リポジトリの稼働時間も含まれています。/
+        )
       ).toBeInTheDocument();
     });
   });

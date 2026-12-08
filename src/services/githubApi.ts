@@ -156,10 +156,10 @@ function parseRepoFullName(fullName: unknown): { key: string; owner: string; nam
  */
 async function fetchRepositoryVisibilityMap(
   pat: string,
-  repoFullNames: string[]
+  repoFullNames: string[],
+  expectedGeneration: number = repositoryVisibilityCacheGeneration
 ): Promise<{ map: Map<string, boolean>; failed: boolean }> {
   const trimmedPat = pat.trim();
-  const cacheGeneration = repositoryVisibilityCacheGeneration;
   const result = new Map<string, boolean>();
   const now = Date.now();
   const uncached: { key: string; owner: string; name: string }[] = [];
@@ -231,7 +231,7 @@ async function fetchRepositoryVisibilityMap(
         const node = data[`repo${idx}`];
         if (node && typeof node.isPrivate === 'boolean') {
           result.set(repo.key, node.isPrivate);
-          if (cacheGeneration === repositoryVisibilityCacheGeneration) {
+          if (expectedGeneration === repositoryVisibilityCacheGeneration) {
             repositoryVisibilityCache.set(repo.key, {
               pat: trimmedPat,
               isPrivate: node.isPrivate,
@@ -327,6 +327,7 @@ async function fetchBillingUsagePrivateOnly(
   accountName: string,
   accountType: 'user' | 'org'
 ): Promise<ActionsUsage | null> {
+  const requestGeneration = repositoryVisibilityCacheGeneration;
   const now = new Date();
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth() + 1;
@@ -362,7 +363,7 @@ async function fetchBillingUsagePrivateOnly(
   let graphQlFailed = false;
 
   if (repoNames.length > 0) {
-    const visibilityResult = await fetchRepositoryVisibilityMap(pat, repoNames);
+    const visibilityResult = await fetchRepositoryVisibilityMap(pat, repoNames, requestGeneration);
     visibilityMap = visibilityResult.map;
     graphQlFailed = visibilityResult.failed;
   }

@@ -167,7 +167,7 @@ export const AccountUsageCard: React.FC<AccountUsageCardProps> = ({
           {usage.aggregationMode === 'gross-fallback' && (
             <span
               className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium shrink-0 whitespace-nowrap"
-              title="詳細明細を取得できないため Public リポジトリの稼働時間も含まれています"
+              title="詳細明細またはリポジトリの公開設定を取得できないため、Public リポジトリの稼働時間も含まれています"
             >
               Public 含む
             </span>
@@ -336,7 +336,9 @@ export const AccountUsageCard: React.FC<AccountUsageCardProps> = ({
           {usage.aggregationMode === 'gross-fallback' && (
             <div className="flex items-center gap-1.5 text-[11px] text-amber-300/90 pt-1">
               <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>詳細明細を取得できないため、Public リポジトリの稼働時間も含まれています。</span>
+              <span>
+                詳細明細またはリポジトリの公開設定を取得できないため、Public リポジトリの稼働時間も含まれています。
+              </span>
             </div>
           )}
         </div>

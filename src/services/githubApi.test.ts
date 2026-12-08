@@ -312,6 +312,71 @@ describe('githubApi - Actions 使用量および倍率計算テスト', () => {
     expect(result.aggregationMode).toBe('gross-fallback');
   });
 
+  it('明細取得中にキャッシュクリアされた場合、完了後の公開設定がキャッシュへ書き込まれないこと', async () => {
+    let resolveBilling!: (res: Response) => void;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/settings/billing/usage?')) {
+        if (fetchMock.mock.calls.filter((c) => String(c[0]).includes('/settings/billing/usage?')).length === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveBilling = resolve;
+          });
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              usageItems: [
+                {
+                  product: 'Actions',
+                  sku: 'Actions Linux',
+                  unitType: 'minutes',
+                  quantity: 100,
+                  repositoryName: 'testuser/private-repo',
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url === 'https://api.github.com/graphql') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { repo0: { isPrivate: true } } }), { status: 200 })
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock;
+
+    const pending = fetchActionsUsage(TEST_PAT, 'testuser');
+    // 明細 API 待機中にログアウト等でキャッシュクリアが発生したケース
+    clearRepositoryVisibilityCache();
+    resolveBilling(
+      new Response(
+        JSON.stringify({
+          usageItems: [
+            {
+              product: 'Actions',
+              sku: 'Actions Linux',
+              unitType: 'minutes',
+              quantity: 100,
+              repositoryName: 'testuser/private-repo',
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+    await pending;
+
+    // 世代が変わっていたためキャッシュには保存されず、次の呼び出しで GraphQL が再度実行される
+    await fetchActionsUsage(TEST_PAT, 'testuser');
+    const graphQlCalls = fetchMock.mock.calls.filter(
+      (call) => call[0] === 'https://api.github.com/graphql'
+    );
+    expect(graphQlCalls).toHaveLength(2);
+  });
+
   it('fetchRepositoryWorkflowRuns は過去の累積 total_count が perPage を超えていても正常取得時は incompleteCoverage を false にすること', async () => {
     globalThis.fetch = vi.fn(async () => {
       return new Response(
