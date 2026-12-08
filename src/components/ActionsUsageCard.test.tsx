@@ -410,4 +410,33 @@ describe('ActionsUsageCard', () => {
       expect(screen.queryByText('asabon')).not.toBeInTheDocument();
     });
   });
+
+  describe('aggregationMode 表示', () => {
+    it('private-only モードのとき「Private のみ」バッジと除外された Public 分の注記が表示されること', () => {
+      const usage: ActionsUsage = {
+        ...mockUsage,
+        aggregationMode: 'private-only',
+        grossTotalMinutesUsed: 950,
+        publicMinutesExcluded: 400,
+      };
+      render(<ActionsUsageCard usage={usage} />);
+
+      expect(screen.getByText('Private のみ')).toBeInTheDocument();
+      expect(screen.getByText(/除外された Public 分: 400 分/)).toBeInTheDocument();
+      expect(screen.getByText(/総計: 950 分/)).toBeInTheDocument();
+    });
+
+    it('gross-fallback モードのとき「Public 含む」バッジとフォールバック注記が表示されること', () => {
+      const usage: ActionsUsage = {
+        ...mockUsage,
+        aggregationMode: 'gross-fallback',
+      };
+      render(<ActionsUsageCard usage={usage} />);
+
+      expect(screen.getByText('Public 含む')).toBeInTheDocument();
+      expect(
+        screen.getByText(/詳細明細を取得できないため、Public リポジトリの稼働時間も含まれています。/)
+      ).toBeInTheDocument();
+    });
+  });
 });

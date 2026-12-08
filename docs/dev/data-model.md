@@ -38,6 +38,9 @@ export interface ActionsUsage {
   lastUpdated: string; // ISO 8601
   accountName?: string;
   accountType?: 'user' | 'org';
+  aggregationMode?: 'private-only' | 'gross-fallback'; // 集計モード
+  grossTotalMinutesUsed?: number; // Public リポジトリを含む総稼働時間（換算合計分・参考値）
+  publicMinutesExcluded?: number; // 除外された Public リポジトリの稼働時間（換算合計分・参考値）
 }
 ```
 

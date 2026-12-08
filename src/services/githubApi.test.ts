@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  clearRepositoryVisibilityCache,
   clearWorkflowRunsCache,
   fetchActionsUsage,
   fetchAllWorkflowRuns,
@@ -17,6 +18,7 @@ describe('githubApi - Actions 使用量および倍率計算テスト', () => {
   beforeEach(() => {
     originalFetch = globalThis.fetch;
     clearWorkflowRunsCache();
+    clearRepositoryVisibilityCache();
   });
 
   afterEach(() => {
@@ -107,6 +109,200 @@ describe('githubApi - Actions 使用量および倍率計算テスト', () => {
     expect(result.totalMinutesUsed).toBe(200);
     expect(result.accountName).toBe('test-org');
     expect(result.accountType).toBe('org');
+  });
+
+  it('明細版 Billing API と GraphQL isPrivate 判定により Public リポジトリ分を除外して Private のみ集計すること', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/settings/billing/usage?')) {
+        return new Response(
+          JSON.stringify({
+            usageItems: [
+              {
+                product: 'Actions',
+                sku: 'Actions Linux',
+                unitType: 'minutes',
+                quantity: 120,
+                repositoryName: 'testuser/private-app',
+              },
+              {
+                product: 'Actions',
+                sku: 'Actions macOS',
+                unitType: 'minutes',
+                quantity: 5,
+                repositoryName: 'testuser/private-app',
+              },
+              {
+                product: 'Actions',
+                sku: 'Actions Linux',
+                unitType: 'minutes',
+                quantity: 800,
+                repositoryName: 'testuser/public-oss',
+              },
+              {
+                product: 'Packages',
+                sku: 'Packages Storage',
+                unitType: 'gigabyte-hours',
+                quantity: 10,
+                repositoryName: 'testuser/private-app',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url === 'https://api.github.com/graphql') {
+        return new Response(
+          JSON.stringify({
+            data: {
+              repo0: { isPrivate: true },
+              repo1: { isPrivate: false },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock;
+
+    const result = await fetchActionsUsage(TEST_PAT, 'testuser');
+
+    // Private 分のみ: Linux 120*1 + macOS 5*10 = 170分
+    expect(result.totalMinutesUsed).toBe(170);
+    expect(result.breakdown).toEqual({ ubuntu: 120, macOS: 5, windows: 0 });
+    expect(result.aggregationMode).toBe('private-only');
+    expect(result.publicMinutesExcluded).toBe(800);
+    expect(result.grossTotalMinutesUsed).toBe(970);
+    expect(result.usagePercentage).toBe(9); // 170 / 2000 = 8.5 -> 9%
+
+    // 2 回目はリポジトリ公開状態キャッシュが効くため GraphQL を呼ばない
+    await fetchActionsUsage(TEST_PAT, 'testuser');
+    const graphQlCalls = fetchMock.mock.calls.filter(
+      (call) => call[0] === 'https://api.github.com/graphql'
+    );
+    expect(graphQlCalls).toHaveLength(1);
+  });
+
+  it('削除済みリポジトリ（GraphQL null）や repositoryName 欠損項目は安全側として集計に含めること', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/settings/billing/usage?')) {
+        return new Response(
+          JSON.stringify({
+            usageItems: [
+              {
+                product: 'Actions',
+                sku: 'Actions Linux',
+                unitType: 'minutes',
+                quantity: 100,
+                repositoryName: 'testuser/deleted-repo',
+              },
+              {
+                product: 'Actions',
+                sku: 'Actions Linux',
+                unitType: 'minutes',
+                quantity: 50,
+                // repositoryName なし
+              },
+              {
+                product: 'Actions',
+                sku: 'Actions Linux',
+                unitType: 'minutes',
+                quantity: 300,
+                repositoryName: 'testuser/public-repo',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url === 'https://api.github.com/graphql') {
+        return new Response(
+          JSON.stringify({
+            data: {
+              repo0: null, // deleted-repo
+              repo1: { isPrivate: false }, // public-repo
+            },
+          }),
+          { status: 200 }
+        );
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = await fetchActionsUsage(TEST_PAT, 'testuser');
+
+    // deleted-repo (100) + repositoryName 欠損 (50) = 150分が含まれ、public-repo (300) のみ除外
+    expect(result.totalMinutesUsed).toBe(150);
+    expect(result.publicMinutesExcluded).toBe(300);
+    expect(result.aggregationMode).toBe('private-only');
+  });
+
+  it('明細版 API が 403/404 の場合は従来の /usage/summary へフォールバックし gross-fallback になること', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/settings/billing/usage?')) {
+        return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+      }
+      if (url.includes('/settings/billing/usage/summary?product=actions')) {
+        return new Response(
+          JSON.stringify({
+            usageItems: [
+              {
+                product: 'Actions',
+                sku: 'actions_linux',
+                unitType: 'minutes',
+                grossQuantity: 450,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock;
+
+    const result = await fetchActionsUsage(TEST_PAT, 'testuser');
+
+    expect(result.totalMinutesUsed).toBe(450);
+    expect(result.aggregationMode).toBe('gross-fallback');
+  });
+
+  it('GraphQL 公開判定が失敗した場合は全体エラーにせず gross-fallback として集計すること', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/settings/billing/usage?')) {
+        return new Response(
+          JSON.stringify({
+            usageItems: [
+              {
+                product: 'Actions',
+                sku: 'Actions Linux',
+                unitType: 'minutes',
+                quantity: 250,
+                repositoryName: 'testuser/some-repo',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === 'https://api.github.com/graphql') {
+        return new Response('Internal Server Error', { status: 500 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = await fetchActionsUsage(TEST_PAT, 'testuser');
+
+    expect(result.totalMinutesUsed).toBe(250);
+    expect(result.aggregationMode).toBe('gross-fallback');
   });
 
   it('fetchRepositoryWorkflowRuns は過去の累積 total_count が perPage を超えていても正常取得時は incompleteCoverage を false にすること', async () => {

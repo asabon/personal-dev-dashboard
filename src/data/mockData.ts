@@ -41,6 +41,9 @@ export const DEMO_USAGE: ActionsUsage = {
     windows: 0,
   },
   lastUpdated: new Date().toISOString(),
+  aggregationMode: 'private-only',
+  grossTotalMinutesUsed: 980,
+  publicMinutesExcluded: 430,
 };
 
 export const DEMO_ORG_USAGE: ActionsUsage = {
@@ -55,6 +58,9 @@ export const DEMO_ORG_USAGE: ActionsUsage = {
     windows: 0,
   },
   lastUpdated: new Date().toISOString(),
+  aggregationMode: 'private-only',
+  grossTotalMinutesUsed: 1540,
+  publicMinutesExcluded: 300,
 };
 
 export const DEMO_USAGE_MAP: Record<string, ActionsUsageItem> = {
