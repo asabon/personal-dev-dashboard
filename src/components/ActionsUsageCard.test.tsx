@@ -412,7 +412,7 @@ describe('ActionsUsageCard', () => {
   });
 
   describe('aggregationMode 表示', () => {
-    it('private-only モードのとき「Private のみ」バッジと除外された Public 分の注記が表示されること', () => {
+    it('private-only モードのとき「Public 除外」バッジと除外された Public 分の注記が表示されること', () => {
       const usage: ActionsUsage = {
         ...mockUsage,
         aggregationMode: 'private-only',
@@ -421,7 +421,12 @@ describe('ActionsUsageCard', () => {
       };
       render(<ActionsUsageCard usage={usage} />);
 
-      expect(screen.getByText('Private のみ')).toBeInTheDocument();
+      const badge = screen.getByText('Public 除外');
+      expect(badge).toBeInTheDocument();
+      expect(badge).toHaveAttribute(
+        'title',
+        expect.stringContaining('確認できた Public リポジトリの無料実行時間を除外')
+      );
       expect(screen.getByText(/除外された Public 分: 400 分/)).toBeInTheDocument();
       expect(screen.getByText(/総計: 950 分/)).toBeInTheDocument();
     });
