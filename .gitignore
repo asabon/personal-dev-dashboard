@@ -27,3 +27,6 @@ dist-ssr
 scratch/
 temp/
 .tmp/
+
+# Personal AI workflow configuration
+.flow/
