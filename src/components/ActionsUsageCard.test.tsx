@@ -322,7 +322,7 @@ describe('ActionsUsageCard', () => {
       };
 
       render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
-      const badge = screen.getByLabelText('全 1 アカウントが目安以下');
+      const badge = screen.getByRole('img', { name: '全 1 アカウントが目安以下' });
       expect(badge).toBeInTheDocument();
       expect(badge).toHaveTextContent('1');
       expect(badge).toHaveAttribute('title', '全 1 アカウントが目安以下');
@@ -349,8 +349,8 @@ describe('ActionsUsageCard', () => {
       };
 
       render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
-      const nearBadge = screen.getByLabelText('1 アカウントがやや速い');
-      const underBadge = screen.getByLabelText('1 アカウントが目安以下');
+      const nearBadge = screen.getByRole('img', { name: '1 アカウントがやや速い' });
+      const underBadge = screen.getByRole('img', { name: '1 アカウントが目安以下' });
       expect(nearBadge).toHaveTextContent('1');
       expect(nearBadge).toHaveAttribute('title', '1 アカウントがやや速い');
       expect(nearBadge).toHaveClass('text-amber-300');
@@ -388,7 +388,9 @@ describe('ActionsUsageCard', () => {
       };
 
       render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
-      const badge = screen.getByLabelText('2 アカウントが目安超過（残り僅か・ハイペース）');
+      const badge = screen.getByRole('img', {
+        name: '2 アカウントが目安超過（残り僅か・ハイペース）',
+      });
       expect(badge).toBeInTheDocument();
       expect(badge).toHaveTextContent('2');
       expect(badge).toHaveAttribute('title', '2 アカウントが目安超過（残り僅か・ハイペース）');

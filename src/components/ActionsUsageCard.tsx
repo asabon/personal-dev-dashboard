@@ -497,6 +497,7 @@ export const ActionsUsageCard: React.FC<ActionsUsageCardProps> = ({
           <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-[10px] sm:text-xs font-mono">
             {hasError && (
               <span
+                role="status"
                 className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
                 title="取得エラーが発生しているアカウントがあります"
                 aria-label="取得エラーが発生しているアカウントがあります"
@@ -508,6 +509,7 @@ export const ActionsUsageCard: React.FC<ActionsUsageCardProps> = ({
             {totalAccounts > 0 && (
               underPaceCount === totalAccounts ? (
                 <span
+                  role="img"
                   className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-semibold shrink-0"
                   title={`全 ${totalAccounts} アカウントが目安以下`}
                   aria-label={`全 ${totalAccounts} アカウントが目安以下`}
@@ -519,6 +521,7 @@ export const ActionsUsageCard: React.FC<ActionsUsageCardProps> = ({
                 <>
                   {overPaceCount > 0 && (
                     <span
+                      role="img"
                       className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
                       title={`${overPaceCount} アカウントが目安超過（残り僅か・ハイペース）`}
                       aria-label={`${overPaceCount} アカウントが目安超過（残り僅か・ハイペース）`}
@@ -529,6 +532,7 @@ export const ActionsUsageCard: React.FC<ActionsUsageCardProps> = ({
                   )}
                   {nearPaceCount > 0 && (
                     <span
+                      role="img"
                       className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 font-semibold shrink-0"
                       title={`${nearPaceCount} アカウントがやや速い`}
                       aria-label={`${nearPaceCount} アカウントがやや速い`}
@@ -539,6 +543,7 @@ export const ActionsUsageCard: React.FC<ActionsUsageCardProps> = ({
                   )}
                   {underPaceCount > 0 && (
                     <span
+                      role="img"
                       className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-semibold shrink-0"
                       title={`${underPaceCount} アカウントが目安以下`}
                       aria-label={`${underPaceCount} アカウントが目安以下`}
