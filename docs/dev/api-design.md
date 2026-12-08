@@ -8,17 +8,22 @@
 
 ## 2. API エンドポイント詳細
 
-### 2.1 GitHub Actions 使用量取得 (REST API)
+### 2.1 GitHub Actions 使用量取得 (REST API + GraphQL)
 
-ユーザー個人の今月の GitHub Actions 使用状況を取得します。
+ユーザー個人および Organization の今月の GitHub Actions 使用状況を取得します。
 
-> [!IMPORTANT]
-> **API 仕様上の制約事項 (パブリックリポジトリ合算)**  
-> GitHub の旧製品別課金 API (`billing/actions`) が 410 Gone で廃止され、現行の最新 API (`billing/usage/summary`) に一本化されたことに伴い、API レスポンス（`grossQuantity`）には **パブリックリポジトリでの無料実行時間もすべて合算されて返却** されます（API 上でプライベートのみを分離抽出することはできません）。  
-> そのため、本アプリの集計値は「総稼働時間（Gross Metered Usage）に OS 倍率を適用した換算値」となり、GitHub Web サイトの無料枠ゲージ（プライベートのみ）とは数値が乖離する場合があります。
+> [!NOTE]
+> **パブリックリポジトリの除外仕様**  
+> サマリー API (`billing/usage/summary`) はパブリックリポジトリの無料実行時間も合算して返却するため、本アプリではまず明細版 API (`billing/usage?year={YYYY}&month={M}`) を優先して取得し、`repositoryName` ごとの公開状態 (`isPrivate`) を GraphQL のエイリアスクエリで一括判定・キャッシュします。  
+> Public と確定できたリポジトリ（`isPrivate === false`）を除外して Private 分のみを集計（`aggregationMode: 'private-only'`）し、明細版 API や GraphQL 判定が利用できない場合は従来の `billing/usage/summary` へフォールバック（`aggregationMode: 'gross-fallback'`）します。
 
-- **Endpoint**: `GET https://api.github.com/users/{username}/settings/billing/usage/summary?product=actions`
-- **権限 (Scopes)**: `user` (Classic PAT)
+- **Primary Endpoint (明細版)**:
+  - ユーザー: `GET https://api.github.com/users/{username}/settings/billing/usage?year={YYYY}&month={M}`
+  - Organization: `GET https://api.github.com/organizations/{org}/settings/billing/usage?year={YYYY}&month={M}`
+- **Fallback Endpoint (サマリー版)**:
+  - `GET https://api.github.com/users/{username}/settings/billing/usage/summary?product=actions`
+  - `GET https://api.github.com/organizations/{org}/settings/billing/usage/summary?product=actions`
+- **権限 (Scopes)**: `user` (個人) / `admin:org` (Organization) — Classic PAT
 - **Headers**:
   ```http
   Authorization: Bearer <PAT>

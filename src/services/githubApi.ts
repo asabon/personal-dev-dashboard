@@ -1,6 +1,7 @@
 import type {
   ActionCheck,
   ActionsUsage,
+  ActionsUsageAggregationMode,
   CheckConclusion,
   CheckStatus,
   OverallCiState,
@@ -67,140 +68,429 @@ export async function validateToken(pat: string): Promise<{ username: string; av
   };
 }
 
-function parseActionsUsageResponse(
-  data: any,
-  accountName?: string,
-  accountType?: 'user' | 'org'
-): ActionsUsage {
-  const includedMinutes = data.included_minutes || 2000;
+const REPO_VISIBILITY_CACHE_TTL_MS = 30 * 60 * 1000;
+const REPO_VISIBILITY_CHUNK_SIZE = 30;
+const repositoryVisibilityCache = new Map<
+  string,
+  { pat: string; isPrivate: boolean; fetchedAt: number }
+>();
+let repositoryVisibilityCacheGeneration = 0;
 
-  let totalMinutes = 0;
+/**
+ * リポジトリ公開状態キャッシュをクリアする（手動更新・ログアウト・テスト用）
+ */
+export function clearRepositoryVisibilityCache(): void {
+  repositoryVisibilityCacheGeneration += 1;
+  repositoryVisibilityCache.clear();
+}
+
+/**
+ * Actions 使用量明細アイテムが分数ベースの Actions 項目かを判定する
+ */
+function isActionsMinuteItem(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  if (item.product && String(item.product).toLowerCase() !== 'actions') {
+    return false;
+  }
+  if (item.unitType && String(item.unitType).toLowerCase() !== 'minutes') {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 明細アイテム群から OS ごとの実稼働時間と倍率換算合計分を算出する
+ */
+function aggregateActionsUsageItems(items: any[]): {
+  totalMinutes: number;
+  ubuntuMinutes: number;
+  macMinutes: number;
+  windowsMinutes: number;
+} {
   let ubuntuMinutes = 0;
   let macMinutes = 0;
   let windowsMinutes = 0;
 
-  if (Array.isArray(data.usageItems)) {
-    for (const item of data.usageItems) {
-      if (item.unitType && item.unitType !== 'minutes') {
-        continue;
-      }
-      const sku = (item.sku || '').toLowerCase();
-      const qty = item.grossQuantity ?? item.quantity ?? 0;
-
-      if (sku.includes('linux') || sku.includes('ubuntu')) {
-        ubuntuMinutes += qty;
-      } else if (sku.includes('mac') || sku.includes('darwin')) {
-        macMinutes += qty;
-      } else if (sku.includes('win')) {
-        windowsMinutes += qty;
-      } else {
-        ubuntuMinutes += qty;
-      }
+  for (const item of items) {
+    if (!isActionsMinuteItem(item)) {
+      continue;
     }
-    // OS ごとの消費倍率（Ubuntu x1, macOS x10, Windows x2）を適用して無料枠換算値を算出
-    totalMinutes = (ubuntuMinutes * 1) + (macMinutes * 10) + (windowsMinutes * 2);
-  } else if (typeof data.total_minutes_used === 'number') {
-    totalMinutes = data.total_minutes_used;
-    ubuntuMinutes = data.minutes_used_breakdown?.UBUNTU || 0;
-    macMinutes = data.minutes_used_breakdown?.MACOS || 0;
-    windowsMinutes = data.minutes_used_breakdown?.WINDOWS || 0;
+    const sku = String(item.sku || '').toLowerCase();
+    const qty = Number(item.grossQuantity ?? item.quantity ?? 0);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      continue;
+    }
+
+    if (sku.includes('linux') || sku.includes('ubuntu')) {
+      ubuntuMinutes += qty;
+    } else if (sku.includes('mac') || sku.includes('darwin')) {
+      macMinutes += qty;
+    } else if (sku.includes('win')) {
+      windowsMinutes += qty;
+    } else {
+      ubuntuMinutes += qty;
+    }
   }
 
-  const percentage = includedMinutes > 0 ? Math.min(100, Math.round((totalMinutes / includedMinutes) * 100)) : 0;
+  // OS ごとの消費倍率（Ubuntu x1, macOS x10, Windows x2）を適用して無料枠換算値を算出
+  const totalMinutes = ubuntuMinutes * 1 + macMinutes * 10 + windowsMinutes * 2;
+  return { totalMinutes, ubuntuMinutes, macMinutes, windowsMinutes };
+}
+
+/**
+ * `owner/repo` 形式のリポジトリ名を正規化キーと owner/name に分解する
+ */
+function parseRepoFullName(fullName: unknown): { key: string; owner: string; name: string } | null {
+  if (typeof fullName !== 'string') return null;
+  const trimmed = fullName.trim();
+  const slashIdx = trimmed.indexOf('/');
+  if (slashIdx <= 0 || slashIdx >= trimmed.length - 1) return null;
+  const owner = trimmed.slice(0, slashIdx);
+  const name = trimmed.slice(slashIdx + 1);
+  if (!owner || !name || name.includes('/')) return null;
+  return { key: trimmed.toLowerCase(), owner, name };
+}
+
+/**
+ * GraphQL エイリアスを用いて複数リポジトリの isPrivate を一括取得・キャッシュする
+ */
+async function fetchRepositoryVisibilityMap(
+  pat: string,
+  repoFullNames: string[],
+  expectedGeneration: number = repositoryVisibilityCacheGeneration
+): Promise<{ map: Map<string, boolean>; failed: boolean }> {
+  const trimmedPat = pat.trim();
+  const result = new Map<string, boolean>();
+  const now = Date.now();
+  const uncached: { key: string; owner: string; name: string }[] = [];
+  const seen = new Set<string>();
+
+  for (const rawName of repoFullNames) {
+    const parsed = parseRepoFullName(rawName);
+    if (!parsed || seen.has(parsed.key)) continue;
+    seen.add(parsed.key);
+
+    const cached = repositoryVisibilityCache.get(parsed.key);
+    if (
+      cached &&
+      cached.pat === trimmedPat &&
+      now - cached.fetchedAt < REPO_VISIBILITY_CACHE_TTL_MS
+    ) {
+      result.set(parsed.key, cached.isPrivate);
+    } else {
+      uncached.push(parsed);
+    }
+  }
+
+  if (uncached.length === 0) {
+    return { map: result, failed: false };
+  }
+
+  let anyChunkFailed = false;
+
+  for (let offset = 0; offset < uncached.length; offset += REPO_VISIBILITY_CHUNK_SIZE) {
+    const chunk = uncached.slice(offset, offset + REPO_VISIBILITY_CHUNK_SIZE);
+    const varDefs = chunk.map((_, idx) => `$owner${idx}: String!, $name${idx}: String!`).join(', ');
+    const fields = chunk
+      .map((_, idx) => `repo${idx}: repository(owner: $owner${idx}, name: $name${idx}) { isPrivate }`)
+      .join('\n  ');
+    const query = `query(${varDefs}) {\n  ${fields}\n}`;
+
+    const variables: Record<string, string> = {};
+    chunk.forEach((repo, idx) => {
+      variables[`owner${idx}`] = repo.owner;
+      variables[`name${idx}`] = repo.name;
+    });
+
+    try {
+      const res = await fetch('https://api.github.com/graphql', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${trimmedPat}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ query, variables }),
+      });
+
+      updateRateLimitFromHeaders(res.headers);
+
+      if (!res.ok) {
+        anyChunkFailed = true;
+        continue;
+      }
+
+      const json = await res.json();
+      const data = json?.data;
+      if (!data || typeof data !== 'object') {
+        anyChunkFailed = true;
+        continue;
+      }
+
+      const fetchedAt = Date.now();
+      chunk.forEach((repo, idx) => {
+        const node = data[`repo${idx}`];
+        if (node && typeof node.isPrivate === 'boolean') {
+          result.set(repo.key, node.isPrivate);
+          if (expectedGeneration === repositoryVisibilityCacheGeneration) {
+            repositoryVisibilityCache.set(repo.key, {
+              pat: trimmedPat,
+              isPrivate: node.isPrivate,
+              fetchedAt,
+            });
+          }
+        }
+      });
+    } catch {
+      anyChunkFailed = true;
+    }
+  }
+
+  return { map: result, failed: anyChunkFailed };
+}
+
+/**
+ * 集計済み統計から ActionsUsage レスポンスオブジェクトを組み立てる
+ */
+function buildActionsUsageResult(
+  stats: { totalMinutes: number; ubuntuMinutes: number; macMinutes: number; windowsMinutes: number },
+  includedMinutes: number,
+  accountName?: string,
+  accountType?: 'user' | 'org',
+  aggregationMode?: ActionsUsageAggregationMode,
+  grossTotalMinutesUsed?: number,
+  publicMinutesExcluded?: number
+): ActionsUsage {
+  const percentage =
+    includedMinutes > 0 ? Math.min(100, Math.round((stats.totalMinutes / includedMinutes) * 100)) : 0;
 
   return {
-    totalMinutesUsed: Math.round(totalMinutes),
+    totalMinutesUsed: Math.round(stats.totalMinutes),
     includedMinutes,
     usagePercentage: percentage,
     breakdown: {
-      ubuntu: Math.round(ubuntuMinutes),
-      macOS: Math.round(macMinutes),
-      windows: Math.round(windowsMinutes),
+      ubuntu: Math.round(stats.ubuntuMinutes),
+      macOS: Math.round(stats.macMinutes),
+      windows: Math.round(stats.windowsMinutes),
     },
     lastUpdated: new Date().toISOString(),
     accountName,
     accountType,
+    ...(aggregationMode ? { aggregationMode } : {}),
+    ...(typeof grossTotalMinutesUsed === 'number'
+      ? { grossTotalMinutesUsed: Math.round(grossTotalMinutesUsed) }
+      : {}),
+    ...(typeof publicMinutesExcluded === 'number'
+      ? { publicMinutesExcluded: Math.round(publicMinutesExcluded) }
+      : {}),
   };
+}
+
+/**
+ * サマリー API レスポンスを ActionsUsage モデルへ変換する
+ */
+function parseActionsUsageResponse(
+  data: any,
+  accountName?: string,
+  accountType?: 'user' | 'org',
+  aggregationMode: ActionsUsageAggregationMode = 'gross-fallback'
+): ActionsUsage {
+  const includedMinutes = data.included_minutes || 2000;
+
+  let stats = {
+    totalMinutes: 0,
+    ubuntuMinutes: 0,
+    macMinutes: 0,
+    windowsMinutes: 0,
+  };
+
+  if (Array.isArray(data.usageItems)) {
+    stats = aggregateActionsUsageItems(data.usageItems);
+  } else if (typeof data.total_minutes_used === 'number') {
+    stats = {
+      totalMinutes: data.total_minutes_used,
+      ubuntuMinutes: data.minutes_used_breakdown?.UBUNTU || 0,
+      macMinutes: data.minutes_used_breakdown?.MACOS || 0,
+      windowsMinutes: data.minutes_used_breakdown?.WINDOWS || 0,
+    };
+  }
+
+  return buildActionsUsageResult(stats, includedMinutes, accountName, accountType, aggregationMode);
+}
+
+/**
+ * 明細版 Billing Usage API (/settings/billing/usage) から当月分を取得し、
+ * Public リポジトリ分を除外して集計する。未対応・エラー時は null を返し summary へフォールバックする。
+ */
+async function fetchBillingUsagePrivateOnly(
+  pat: string,
+  scopePath: string,
+  accountName: string,
+  accountType: 'user' | 'org'
+): Promise<ActionsUsage | null> {
+  const requestGeneration = repositoryVisibilityCacheGeneration;
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth() + 1;
+
+  const res = await fetch(
+    `https://api.github.com/${scopePath}/settings/billing/usage?year=${year}&month=${month}`,
+    {
+      headers: {
+        Authorization: `Bearer ${pat.trim()}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    }
+  );
+
+  updateRateLimitFromHeaders(res.headers);
+
+  if (!res.ok) {
+    return null;
+  }
+
+  const data = await res.json();
+  if (!Array.isArray(data?.usageItems)) {
+    return null;
+  }
+
+  const actionItems = data.usageItems.filter(isActionsMinuteItem);
+  const repoNames = actionItems
+    .map((item: any) => (typeof item.repositoryName === 'string' ? item.repositoryName.trim() : ''))
+    .filter((name: string) => name.length > 0);
+
+  let visibilityMap = new Map<string, boolean>();
+  let graphQlFailed = false;
+
+  if (repoNames.length > 0) {
+    const visibilityResult = await fetchRepositoryVisibilityMap(pat, repoNames, requestGeneration);
+    visibilityMap = visibilityResult.map;
+    graphQlFailed = visibilityResult.failed;
+  }
+
+  const privateOrUnknownItems: any[] = [];
+  const publicItems: any[] = [];
+
+  for (const item of actionItems) {
+    const repoKey = typeof item.repositoryName === 'string' ? item.repositoryName.trim().toLowerCase() : '';
+    // Public と確定できたもの (isPrivate === false) のみ除外し、不明分は安全側として集計に含める
+    if (repoKey && visibilityMap.get(repoKey) === false) {
+      publicItems.push(item);
+    } else {
+      privateOrUnknownItems.push(item);
+    }
+  }
+
+  const includedMinutes = data.included_minutes || 2000;
+  if (graphQlFailed) {
+    // 公開判定の一部または全部に失敗した場合は、モード表示と整合させるため全明細合算の gross-fallback とする
+    const grossStats = aggregateActionsUsageItems(actionItems);
+    return buildActionsUsageResult(
+      grossStats,
+      includedMinutes,
+      accountName,
+      accountType,
+      'gross-fallback'
+    );
+  }
+
+  const privateStats = aggregateActionsUsageItems(privateOrUnknownItems);
+  const publicStats = aggregateActionsUsageItems(publicItems);
+  const grossTotalMinutesUsed = privateStats.totalMinutes + publicStats.totalMinutes;
+
+  return buildActionsUsageResult(
+    privateStats,
+    includedMinutes,
+    accountName,
+    accountType,
+    'private-only',
+    grossTotalMinutesUsed,
+    publicStats.totalMinutes
+  );
+}
+
+/**
+ * ユーザー / Organization 共通の Actions 使用量取得（明細版優先 + サマリー版フォールバック）
+ */
+async function fetchAccountActionsUsage(
+  pat: string,
+  scopePath: string,
+  accountName: string,
+  accountType: 'user' | 'org',
+  buildScopeErrorMessage: (errorDetail: string) => string,
+  buildGenericErrorMessage: (status: number, errorDetail: string) => string
+): Promise<ActionsUsage> {
+  try {
+    const privateOnlyUsage = await fetchBillingUsagePrivateOnly(pat, scopePath, accountName, accountType);
+    if (privateOnlyUsage) {
+      return privateOnlyUsage;
+    }
+  } catch {
+    // 明細版 API 取得失敗時は従来の summary エンドポイントへフォールバック
+  }
+
+  const res = await fetch(
+    `https://api.github.com/${scopePath}/settings/billing/usage/summary?product=actions`,
+    {
+      headers: {
+        Authorization: `Bearer ${pat.trim()}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    }
+  );
+
+  updateRateLimitFromHeaders(res.headers);
+
+  if (!res.ok) {
+    let errorDetail = '';
+    try {
+      const errorJson = await res.json();
+      if (errorJson.message) {
+        errorDetail = ` (${errorJson.message})`;
+      }
+    } catch {
+      // JSON パース失敗時は無視
+    }
+
+    if (res.status === 403 || res.status === 404) {
+      throw new Error(buildScopeErrorMessage(errorDetail));
+    }
+    throw new Error(buildGenericErrorMessage(res.status, errorDetail));
+  }
+
+  const data = await res.json();
+  return parseActionsUsageResponse(data, accountName, accountType, 'gross-fallback');
 }
 
 /**
  * ユーザーの Actions 無料枠使用量を取得する
  */
 export async function fetchActionsUsage(pat: string, username: string): Promise<ActionsUsage> {
-  const res = await fetch(
-    `https://api.github.com/users/${encodeURIComponent(username)}/settings/billing/usage/summary?product=actions`,
-    {
-      headers: {
-        Authorization: `Bearer ${pat.trim()}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-    }
+  return fetchAccountActionsUsage(
+    pat,
+    `users/${encodeURIComponent(username)}`,
+    username,
+    'user',
+    (errorDetail) =>
+      `Actions 使用量を取得できませんでした。Classic PAT に \`user\` スコープが付与されているかご確認ください（Fine-grained PAT は GitHub の Billing API に非対応です）。${errorDetail}`,
+    (status, errorDetail) => `Actions 使用量取得失敗 (${status}${errorDetail})`
   );
-
-  updateRateLimitFromHeaders(res.headers);
-
-  if (!res.ok) {
-    let errorDetail = '';
-    try {
-      const errorJson = await res.json();
-      if (errorJson.message) {
-        errorDetail = ` (${errorJson.message})`;
-      }
-    } catch {
-      // JSON パース失敗時は無視
-    }
-
-    if (res.status === 403 || res.status === 404) {
-      throw new Error(
-        `Actions 使用量を取得できませんでした。Classic PAT に \`user\` スコープが付与されているかご確認ください（Fine-grained PAT は GitHub の Billing API に非対応です）。${errorDetail}`
-      );
-    }
-    throw new Error(`Actions 使用量取得失敗 (${res.status}${errorDetail})`);
-  }
-
-  const data = await res.json();
-  return parseActionsUsageResponse(data, username, 'user');
 }
 
 /**
  * Organization の Actions 無料枠使用量を取得する
  */
 export async function fetchOrgActionsUsage(pat: string, orgName: string): Promise<ActionsUsage> {
-  const res = await fetch(
-    `https://api.github.com/organizations/${encodeURIComponent(orgName)}/settings/billing/usage/summary?product=actions`,
-    {
-      headers: {
-        Authorization: `Bearer ${pat.trim()}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-    }
+  return fetchAccountActionsUsage(
+    pat,
+    `organizations/${encodeURIComponent(orgName)}`,
+    orgName,
+    'org',
+    (errorDetail) =>
+      `Organization (${orgName}) の Actions 使用量を取得できませんでした。Classic PAT に \`admin:org\` スコープが付与されているか、または管理者権限があるかご確認ください。${errorDetail}`,
+    (status, errorDetail) => `Organization (${orgName}) の Actions 使用量取得失敗 (${status}${errorDetail})`
   );
-
-  updateRateLimitFromHeaders(res.headers);
-
-  if (!res.ok) {
-    let errorDetail = '';
-    try {
-      const errorJson = await res.json();
-      if (errorJson.message) {
-        errorDetail = ` (${errorJson.message})`;
-      }
-    } catch {
-      // JSON パース失敗時は無視
-    }
-
-    if (res.status === 403 || res.status === 404) {
-      throw new Error(
-        `Organization (${orgName}) の Actions 使用量を取得できませんでした。Classic PAT に \`admin:org\` スコープが付与されているか、または管理者権限があるかご確認ください。${errorDetail}`
-      );
-    }
-    throw new Error(`Organization (${orgName}) の Actions 使用量取得失敗 (${res.status}${errorDetail})`);
-  }
-
-  const data = await res.json();
-  return parseActionsUsageResponse(data, orgName, 'org');
 }
 
 const PR_NODES_FRAGMENT = `

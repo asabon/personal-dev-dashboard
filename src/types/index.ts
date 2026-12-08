@@ -26,6 +26,8 @@ export interface ActionsUsageBreakdown {
 
 export type ActionsUsageAccountType = 'user' | 'org';
 
+export type ActionsUsageAggregationMode = 'private-only' | 'gross-fallback';
+
 export interface ActionsUsageAccount {
   name: string;
   type: ActionsUsageAccountType;
@@ -52,6 +54,12 @@ export interface ActionsUsage {
   accountName?: string;
   /** アカウント種別 ('user' | 'org') */
   accountType?: ActionsUsageAccountType;
+  /** 集計モード ('private-only': Private のみ集計 / 'gross-fallback': Public 込みフォールバック) */
+  aggregationMode?: ActionsUsageAggregationMode;
+  /** Public リポジトリを含む総稼働時間（換算合計分・参考値） */
+  grossTotalMinutesUsed?: number;
+  /** 除外された Public リポジトリの稼働時間（換算合計分・参考値） */
+  publicMinutesExcluded?: number;
 }
 
 export type CheckStatus = 'QUEUED' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING' | 'PENDING';
