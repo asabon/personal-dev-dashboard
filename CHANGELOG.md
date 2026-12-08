@@ -4,6 +4,16 @@ Personal Dev Dashboard のリリースごとの変更履歴です。
 
 ---
 
+## [v1.8.1] - 2026-12-08
+
+### 🐛 バグ修正・改善 / Bug Fixes & Improvements
+
+- **ユーザー向け Billing Usage API のリポジトリ名単体表記に対応** (#77)
+  - `GET /users/{username}/settings/billing/usage` の `usageItems` で `repositoryName` が `owner/repo` 形式ではなくリポジトリ名単体（例: `"asabon.github.io"`）で返却されるケースにおいて、GraphQL の公開状態判定がスキップされ Public リポジトリ分も加算されてしまう不具合を修正しました。
+  - `organizationName` またはアカウント名（`username` / `orgName`）でオーナーを自動補完して `owner/repo` 形式へ正規化するよう改善し、実レスポンス形式を用いた回帰テストを追加しました。
+
+---
+
 ## [v1.8.0] - 2026-12-08
 
 ### 🚀 新機能 / Features
