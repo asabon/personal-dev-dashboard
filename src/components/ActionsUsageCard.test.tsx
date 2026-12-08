@@ -53,7 +53,7 @@ describe('ActionsUsageCard', () => {
 
     // タイトルと全体サマリーバッジ
     expect(screen.getByText('Actions Usage')).toBeInTheDocument();
-    expect(screen.getByText('All 目安以下')).toBeInTheDocument();
+    expect(screen.getByLabelText('全 1 アカウントが目安以下')).toHaveTextContent('1');
 
     // 詳細モードでは最初から詳細が展開されている
     expect(screen.getByText(/残り無料枠/)).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('ActionsUsageCard', () => {
 
     // タイトルと全体サマリーバッジ
     expect(screen.getByText('Actions Usage')).toBeInTheDocument();
-    expect(screen.getByText('All 目安以下')).toBeInTheDocument();
+    expect(screen.getByLabelText('全 1 アカウントが目安以下')).toHaveTextContent('1');
 
     // 簡易モードでは正常時、親カードは初期折りたたまれている（子カードはまだ見えない）
     expect(screen.queryByText('OS別 実稼働内訳')).not.toBeInTheDocument();
@@ -117,9 +117,10 @@ describe('ActionsUsageCard', () => {
     };
 
     render(<ActionsUsageCard usage={criticalUsage} />);
-    // 親ヘッダーのサマリーバッジ（1アカウント超過なので赤色の1 超過）
-    expect(screen.getByText('1 超過')).toBeInTheDocument();
-    expect(screen.getByText('1 超過').closest('.inline-flex')).toHaveClass('text-rose-300');
+    // 親ヘッダーのサマリーバッジ（1アカウント超過なので赤色の 1）
+    const overBadge = screen.getByLabelText('1 アカウントが目安超過（残り僅か・ハイペース）');
+    expect(overBadge).toHaveTextContent('1');
+    expect(overBadge).toHaveClass('text-rose-300');
 
     const remainingNumber = screen.getByText('100');
     expect(remainingNumber).toHaveClass('text-rose-400');
@@ -167,7 +168,7 @@ describe('ActionsUsageCard', () => {
     expect(screen.getByText('2,313')).toBeInTheDocument();
 
     // 全体サマリーバッジ
-    expect(screen.getByText('All 目安以下')).toBeInTheDocument();
+    expect(screen.getByLabelText('全 2 アカウントが目安以下')).toHaveTextContent('2');
   });
 
   it('複数アカウントのうち一方でエラーが発生しても、もう一方のアカウントは正常に表示されエラーメッセージが展開されること', () => {
@@ -312,7 +313,7 @@ describe('ActionsUsageCard', () => {
   });
 
   describe('サマリーバッジの判定ロジック', () => {
-    it('全アカウントが目安内の場合は「All 目安以下」（緑色）を表示すること', () => {
+    it('全アカウントが目安内の場合はアイコン＋件数（緑色）と aria-label/title を表示すること', () => {
       const accounts: ActionsUsageAccount[] = [
         { name: 'asabon', type: 'user' },
       ];
@@ -321,12 +322,14 @@ describe('ActionsUsageCard', () => {
       };
 
       render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
-      const badge = screen.getByText('All 目安以下');
+      const badge = screen.getByRole('img', { name: '全 1 アカウントが目安以下' });
       expect(badge).toBeInTheDocument();
-      expect(badge.closest('.inline-flex')).toHaveClass('text-emerald-400');
+      expect(badge).toHaveTextContent('1');
+      expect(badge).toHaveAttribute('title', '全 1 アカウントが目安以下');
+      expect(badge).toHaveClass('text-emerald-400');
     });
 
-    it('複数アカウントのうち一部がペース注意・一部が目安内の場合は「1 やや速い」（黄色）と「1 目安以下」（緑色）を表示すること', () => {
+    it('複数アカウントのうち一部がペース注意・一部が目安内の場合は黄色「1」と緑色「1」をそれぞれ aria-label 付きで表示すること', () => {
       const accounts: ActionsUsageAccount[] = [
         { name: 'safe-user', type: 'user' },
         { name: 'near-user', type: 'user' },
@@ -346,15 +349,17 @@ describe('ActionsUsageCard', () => {
       };
 
       render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
-      const nearBadge = screen.getByText('1 やや速い');
-      const underBadge = screen.getByText('1 目安以下');
-      expect(nearBadge).toBeInTheDocument();
-      expect(nearBadge.closest('.inline-flex')).toHaveClass('text-amber-300');
-      expect(underBadge).toBeInTheDocument();
-      expect(underBadge.closest('.inline-flex')).toHaveClass('text-emerald-400');
+      const nearBadge = screen.getByRole('img', { name: '1 アカウントがやや速い' });
+      const underBadge = screen.getByRole('img', { name: '1 アカウントが目安以下' });
+      expect(nearBadge).toHaveTextContent('1');
+      expect(nearBadge).toHaveAttribute('title', '1 アカウントがやや速い');
+      expect(nearBadge).toHaveClass('text-amber-300');
+      expect(underBadge).toHaveTextContent('1');
+      expect(underBadge).toHaveAttribute('title', '1 アカウントが目安以下');
+      expect(underBadge).toHaveClass('text-emerald-400');
     });
 
-    it('全アカウントが超過している場合は「2 超過」（赤色）を表示すること', () => {
+    it('全アカウントが超過している場合は赤色「2」と超過用 aria-label/title を表示すること', () => {
       const accounts: ActionsUsageAccount[] = [
         { name: 'over-user-1', type: 'user' },
         { name: 'over-user-2', type: 'user' },
@@ -383,9 +388,30 @@ describe('ActionsUsageCard', () => {
       };
 
       render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
-      const badge = screen.getByText('2 超過');
+      const badge = screen.getByRole('img', {
+        name: '2 アカウントが目安超過（残り僅か・ハイペース）',
+      });
       expect(badge).toBeInTheDocument();
-      expect(badge.closest('.inline-flex')).toHaveClass('text-rose-300');
+      expect(badge).toHaveTextContent('2');
+      expect(badge).toHaveAttribute('title', '2 アカウントが目安超過（残り僅か・ハイペース）');
+      expect(badge).toHaveClass('text-rose-300');
+    });
+
+    it('取得エラーがあるアカウントと正常アカウントが混在する場合、取得エラーありと正常件数の両方が表示されること', () => {
+      const accounts: ActionsUsageAccount[] = [
+        { name: 'asabon', type: 'user' },
+        { name: 'broken-org', type: 'org' },
+      ];
+      const usageMap: Record<string, ActionsUsageItem> = {
+        asabon: { usage: mockUsage, error: null },
+        'broken-org': { usage: null, error: '権限がありません' },
+      };
+
+      render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
+      const errorBadge = screen.getByLabelText('取得エラーが発生しているアカウントがあります');
+      expect(errorBadge).toHaveTextContent('取得エラーあり');
+      expect(errorBadge).toHaveClass('text-rose-300');
+      expect(screen.getByLabelText('1 アカウントが目安以下')).toHaveTextContent('1');
     });
 
     it('親カードの折りたたみ・展開に関わらずサマリーバッジが親ヘッダーに表示され続けること', () => {
@@ -399,14 +425,14 @@ describe('ActionsUsageCard', () => {
       render(<ActionsUsageCard accounts={accounts} usageMap={usageMap} />);
 
       // 展開状態（デフォルト）
-      expect(screen.getByText('All 目安以下')).toBeInTheDocument();
+      expect(screen.getByLabelText('全 1 アカウントが目安以下')).toHaveTextContent('1');
       expect(screen.getByText('asabon')).toBeInTheDocument();
 
       // 親ヘッダーをクリックして折りたたむ
       fireEvent.click(screen.getByText('Actions Usage'));
 
       // 折りたたみ状態でもサマリーバッジは表示され、子カード一覧は非表示
-      expect(screen.getByText('All 目安以下')).toBeInTheDocument();
+      expect(screen.getByLabelText('全 1 アカウントが目安以下')).toHaveTextContent('1');
       expect(screen.queryByText('asabon')).not.toBeInTheDocument();
     });
   });
