@@ -152,6 +152,29 @@ function parseRepoFullName(fullName: unknown): { key: string; owner: string; nam
 }
 
 /**
+ * Billing Usage 明細の repositoryName（`owner/repo` またはリポジトリ名単体）を `owner/repo` 形式に解決する
+ */
+function resolveBillingItemRepoFullName(item: any, fallbackOwner: string): string | null {
+  const rawRepo = typeof item?.repositoryName === 'string' ? item.repositoryName.trim() : '';
+  if (!rawRepo) return null;
+
+  if (rawRepo.includes('/')) {
+    const parsed = parseRepoFullName(rawRepo);
+    return parsed ? `${parsed.owner}/${parsed.name}` : null;
+  }
+
+  const orgOwner =
+    typeof item?.organizationName === 'string' && item.organizationName.trim()
+      ? item.organizationName.trim()
+      : '';
+  const owner = orgOwner || fallbackOwner.trim();
+  if (!owner) return null;
+
+  const parsed = parseRepoFullName(`${owner}/${rawRepo}`);
+  return parsed ? `${parsed.owner}/${parsed.name}` : null;
+}
+
+/**
  * GraphQL エイリアスを用いて複数リポジトリの isPrivate を一括取得・キャッシュする
  */
 async function fetchRepositoryVisibilityMap(
@@ -356,8 +379,8 @@ async function fetchBillingUsagePrivateOnly(
 
   const actionItems = data.usageItems.filter(isActionsMinuteItem);
   const repoNames = actionItems
-    .map((item: any) => (typeof item.repositoryName === 'string' ? item.repositoryName.trim() : ''))
-    .filter((name: string) => name.length > 0);
+    .map((item: any) => resolveBillingItemRepoFullName(item, accountName))
+    .filter((name: string | null): name is string => Boolean(name));
 
   let visibilityMap = new Map<string, boolean>();
   let graphQlFailed = false;
@@ -372,7 +395,8 @@ async function fetchBillingUsagePrivateOnly(
   const publicItems: any[] = [];
 
   for (const item of actionItems) {
-    const repoKey = typeof item.repositoryName === 'string' ? item.repositoryName.trim().toLowerCase() : '';
+    const fullName = resolveBillingItemRepoFullName(item, accountName);
+    const repoKey = fullName ? fullName.toLowerCase() : '';
     // Public と確定できたもの (isPrivate === false) のみ除外し、不明分は安全側として集計に含める
     if (repoKey && visibilityMap.get(repoKey) === false) {
       publicItems.push(item);

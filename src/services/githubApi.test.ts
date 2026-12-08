@@ -377,6 +377,82 @@ describe('githubApi - Actions 使用量および倍率計算テスト', () => {
     expect(graphQlCalls).toHaveLength(2);
   });
 
+  it('repositoryName がオーナー名なしの単体表記でも accountName / organizationName で補完して Public 除外できること', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/settings/billing/usage?')) {
+        return new Response(
+          JSON.stringify({
+            usageItems: [
+              {
+                product: 'actions',
+                sku: 'Actions storage',
+                unitType: 'GigabyteHours',
+                quantity: 0.06,
+                repositoryName: 'csv-graph-generator',
+              },
+              {
+                product: 'actions',
+                sku: 'Actions Linux',
+                unitType: 'Minutes',
+                quantity: 25.0,
+                repositoryName: 'asabon.github.io',
+              },
+              {
+                product: 'actions',
+                sku: 'Actions Linux',
+                unitType: 'Minutes',
+                quantity: 40.0,
+                repositoryName: 'private-tool',
+              },
+              {
+                product: 'actions',
+                sku: 'Actions Linux',
+                unitType: 'Minutes',
+                quantity: 10.0,
+                organizationName: 'custom-org',
+                repositoryName: 'org-public-repo',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url === 'https://api.github.com/graphql') {
+        const body = JSON.parse(String(init?.body || '{}'));
+        expect(body.variables).toEqual({
+          owner0: 'asabon',
+          name0: 'asabon.github.io',
+          owner1: 'asabon',
+          name1: 'private-tool',
+          owner2: 'custom-org',
+          name2: 'org-public-repo',
+        });
+        return new Response(
+          JSON.stringify({
+            data: {
+              repo0: { isPrivate: false },
+              repo1: { isPrivate: true },
+              repo2: { isPrivate: false },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock;
+
+    const result = await fetchActionsUsage(TEST_PAT, 'asabon');
+
+    expect(result.aggregationMode).toBe('private-only');
+    expect(result.totalMinutesUsed).toBe(40);
+    expect(result.publicMinutesExcluded).toBe(35);
+    expect(result.grossTotalMinutesUsed).toBe(75);
+  });
+
   it('fetchRepositoryWorkflowRuns は過去の累積 total_count が perPage を超えていても正常取得時は incompleteCoverage を false にすること', async () => {
     globalThis.fetch = vi.fn(async () => {
       return new Response(
