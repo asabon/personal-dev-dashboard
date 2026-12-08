@@ -5,7 +5,7 @@ typecheck: npm run typecheck
 code:
   - src/**/*
   - docs/dev/**/*
-wt_cmd: pwsh -File C:\Users\asabo\.gemini\config\skills\agent-worktree\scripts\wt.ps1
+wt_cmd: pwsh -File ~/.gemini/config/skills/agent-worktree/scripts/wt.ps1
 issue_create: gh issue create
 issue_view: gh issue view
 pr_view: gh pr view
