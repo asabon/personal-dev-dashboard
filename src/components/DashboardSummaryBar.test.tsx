@@ -51,4 +51,11 @@ describe('DashboardSummaryBar', () => {
     expect(screen.queryByText('異常なし')).toBeNull();
     expect(screen.getByText('Runner 停止: 1台')).toBeInTheDocument();
   });
+
+  it('renders repository fetch error without showing "異常なし" when systemError is set', () => {
+    render(<DashboardSummaryBar systemError="リポジトリ取得エラー (500)" />);
+
+    expect(screen.queryByText('異常なし')).toBeNull();
+    expect(screen.getByText('リポジトリ取得エラー')).toBeInTheDocument();
+  });
 });

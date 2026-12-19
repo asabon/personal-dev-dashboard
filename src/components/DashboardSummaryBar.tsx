@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   ArrowDown,
 } from 'lucide-react';
@@ -7,15 +8,18 @@ import type { FeatureAlert } from '../features/types';
 
 interface DashboardSummaryBarProps {
   featureAlerts?: FeatureAlert[];
+  systemError?: string | null;
 }
 
 /**
- * 画面上部に各機能の警告・異常アラートを一覧表示するサマリーバー
+ * 画面上部に各機能の警告・異常アラートおよび取得エラー状態を一覧表示するサマリーバー
  */
 export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
   featureAlerts = [],
+  systemError = null,
 }) => {
-  const hasIssues = featureAlerts.some((alert) => alert.tone === 'danger');
+  const hasSystemError = Boolean(systemError);
+  const hasIssues = hasSystemError || featureAlerts.some((alert) => alert.tone === 'danger');
   const hasWarnings = featureAlerts.length > 0;
   const isAllClear = !hasIssues && !hasWarnings;
 
@@ -57,6 +61,16 @@ export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium shrink-0">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span>異常なし</span>
+        </div>
+      )}
+
+      {hasSystemError && (
+        <div
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
+          title={systemError ?? undefined}
+        >
+          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span>リポジトリ取得エラー</span>
         </div>
       )}
 

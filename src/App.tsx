@@ -45,6 +45,7 @@ export function App() {
     return loadSettings();
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [hasFetchedRepos, setHasFetchedRepos] = useState(false);
 
   // 表示モード（簡易 / 詳細）。デフォルトはスマホ・タブレット幅なら compact、PCなら expanded
   const [viewMode, setViewMode] = useState<'compact' | 'expanded'>(() => {
@@ -316,10 +317,19 @@ export function App() {
         }
       }
 
+      const successfulExternalProjects = externalProjects.filter((p) => !p.error);
       const mergedProjects: RepositoryDashboardData[] = [
         ...ownedProjects,
-        ...externalProjects.filter((p) => !p.error),
+        ...successfulExternalProjects,
       ];
+
+      const successfulConfiguredRepos = settings.repositories.filter((repoFullName) => {
+        const key = repoFullName.trim().toLowerCase();
+        return (
+          ownedMap.has(key) ||
+          successfulExternalProjects.some((p) => p.fullName.toLowerCase() === key)
+        );
+      });
 
       const combinedRepoError =
         repoFetchErrors.length > 0
@@ -327,6 +337,7 @@ export function App() {
           : null;
 
       if (refreshGenerationRef.current !== currentGeneration) return;
+      setHasFetchedRepos(true);
       setState((prev) => ({
         ...prev,
         projects: mergedProjects,
@@ -334,11 +345,11 @@ export function App() {
         error: combinedRepoError,
       }));
 
-      // 3. アクティブな自分のリポジトリ＋指定された外部リポジトリを対象に各 Feature を並列取得
-      //    （直前の GraphQL 取得で pushedAt/updatedAt が記録済みのため、変化がないリポジトリの REST ポーリングは自動スキップされる）
+      // 3. アクティブな自分のリポジトリ＋メタデータ取得に成功した手動登録リポジトリを対象に各 Feature を並列取得
+      //    （直前の GraphQL 取得で pushedAt/updatedAt が記録済みのため、変化がないランナー0台リポジトリの REST ポーリングは自動スキップされる）
       const activePollingRepos = selectActiveRepositoriesForPolling(
         ownedProjects,
-        settings.repositories
+        successfulConfiguredRepos
       );
 
       await Promise.all(
@@ -482,6 +493,7 @@ export function App() {
         ...createDefaultSettings(),
       });
       setFeatureStates({});
+      setHasFetchedRepos(false);
       setState({
         isLoading: false,
         isRefreshing: false,
@@ -494,9 +506,11 @@ export function App() {
     }
   };
 
-  const effectiveMonitoredRepos =
-    state.projects.length > 0
-      ? state.projects.filter((p) => !p.error && Boolean(p.owner)).map((p) => p.fullName)
+  const validProjects = state.projects.filter((p) => !p.error && Boolean(p.owner));
+  const effectiveMonitoredRepos = hasFetchedRepos
+    ? validProjects.map((p) => p.fullName)
+    : validProjects.length > 0
+      ? validProjects.map((p) => p.fullName)
       : settings.repositories;
 
   return (
@@ -558,6 +572,7 @@ export function App() {
 
         {/* Dashboard Status Highlights */}
         <DashboardSummaryBar
+          systemError={state.error}
           featureAlerts={dashboardFeatures.flatMap((feature) => {
             if (!isFeatureEnabled(feature, settings.features)) return [];
             const data = featureStates[feature.id]?.data;

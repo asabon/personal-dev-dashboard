@@ -62,7 +62,7 @@ describe('SettingsModal', () => {
     );
 
     expect(
-      screen.getByText(/自分のリポジトリ（@asabon 所有）はすべて自動監視されます（登録不要）/)
+      screen.getByText(/直近アクティブな所有リポジトリ（@asabon）は自動監視されます/)
     ).toBeInTheDocument();
 
     // 外部リポジトリ候補として my-org/shared-lib が表示され、自分のリポジトリは候補に出ないこと
@@ -72,13 +72,14 @@ describe('SettingsModal', () => {
     expect(screen.queryByText('asabon/personal-dev-dashboard')).not.toBeInTheDocument();
   });
 
-  it('自分のリポジトリを手動追加しようとした場合は自動監視対象である旨を表示して重複追加を防ぐこと', async () => {
+  it('自分のリポジトリ（古いフォーク等）も手動追加して保存すると onSave にピン留め登録として含まれること', async () => {
+    const handleSave = vi.fn();
     render(
       <SettingsModal
         isOpen={true}
         settings={baseSettings}
         onClose={vi.fn()}
-        onSave={vi.fn()}
+        onSave={handleSave}
         onLogout={vi.fn()}
       />
     );
@@ -88,14 +89,21 @@ describe('SettingsModal', () => {
     });
 
     const input = screen.getByPlaceholderText(/例: facebook\/react/);
-    fireEvent.change(input, { target: { value: 'asabon/my-new-repo' } });
+    fireEvent.change(input, { target: { value: 'asabon/my-old-fork' } });
     fireEvent.submit(input.closest('form')!);
 
-    expect(
-      screen.getByText(
-        /自分のリポジトリ \(asabon\/my-new-repo\) は自動的に監視対象に含まれるため、個別の登録は不要です。/
-      )
-    ).toBeInTheDocument();
+    expect(screen.getByText('asabon/my-old-fork')).toBeInTheDocument();
+
+    const saveBtn = screen.getByRole('button', { name: '保存する' });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(handleSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repositories: ['octocat/frontend-app', 'asabon/my-old-fork'],
+        })
+      );
+    });
   });
 
   it('外部リポジトリを追加して保存すると onSave に外部リポジトリ一覧が渡されること', async () => {
