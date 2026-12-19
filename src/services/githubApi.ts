@@ -510,7 +510,7 @@ export async function fetchOrgActionsUsage(pat: string, orgName: string): Promis
 }
 
 const REPO_PRS_QUERY = `
-  query GetRepositoryPRsAndChecks($owner: String!, $name: String!) {
+  query GetRepositoryMetadata($owner: String!, $name: String!) {
     repository(owner: $owner, name: $name) {
       nameWithOwner
       isPrivate
@@ -522,7 +522,7 @@ const REPO_PRS_QUERY = `
 `;
 
 const VIEWER_OWNED_REPOS_PRS_QUERY = `
-  query GetViewerOwnedRepositoriesAndPRs {
+  query GetViewerOwnedRepositories {
     viewer {
       repositories(
         affiliations: [OWNER]
@@ -575,7 +575,7 @@ export function recordRepositoryActivity(
 }
 
 /**
- * ログインユーザーが所有する全リポジトリ（非アーカイブ・最大100件）と各 Open PR / CI 状況を 1 回の GraphQL リクエストで一括取得する
+ * ログインユーザーが所有する全リポジトリ（非アーカイブ・最大100件）のメタデータを 1 回の GraphQL リクエストで一括取得する
  */
 export async function fetchViewerOwnedRepositoriesAndPRs(
   pat: string
@@ -640,7 +640,7 @@ export async function fetchViewerOwnedRepositoriesAndPRs(
 }
 
 /**
- * リポジトリの Open PR および紐づく CI 実行結果を取得する
+ * リポジトリのメタデータ（公開設定・フォーク・最終更新日時）を取得する
  */
 export async function fetchRepositoryPRs(
   pat: string,

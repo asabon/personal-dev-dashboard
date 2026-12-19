@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, FolderGit2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { FolderGit2, AlertCircle, ShieldCheck } from 'lucide-react';
 import type {
   AppSettings,
   DashboardState,
@@ -262,7 +262,7 @@ export function App() {
 
       // 1. 自分の全リポジトリ（非アーカイブ・最大100件）を 1 回の GraphQL で一括取得
       let ownedProjects: RepositoryDashboardData[] = [];
-      let ownedErrorProject: RepositoryDashboardData | null = null;
+      const repoFetchErrors: string[] = [];
       try {
         ownedProjects = await fetchViewerOwnedRepositoriesAndPRs(settings.pat);
       } catch (err: any) {
@@ -270,13 +270,7 @@ export function App() {
         ownedProjects = projectsRef.current.filter(
           (p) => p.owner.toLowerCase() === settings.username.toLowerCase()
         );
-        ownedErrorProject = {
-          owner: '',
-          name: settings.username,
-          fullName: settings.username,
-          isPrivate: false,
-          error: errorMsg,
-        };
+        repoFetchErrors.push(errorMsg);
       }
 
       // 2. 指定された外部リポジトリ（自分のリポジトリ一括取得に含まれないもの）のメタデータを取得
@@ -316,14 +310,29 @@ export function App() {
         })
       );
 
+      for (const proj of externalProjects) {
+        if (proj.error) {
+          repoFetchErrors.push(`${proj.fullName}: ${proj.error}`);
+        }
+      }
+
       const mergedProjects: RepositoryDashboardData[] = [
-        ...(ownedErrorProject ? [ownedErrorProject] : []),
         ...ownedProjects,
-        ...externalProjects,
+        ...externalProjects.filter((p) => !p.error),
       ];
 
+      const combinedRepoError =
+        repoFetchErrors.length > 0
+          ? `リポジトリ情報の取得で一部エラーが発生しました: ${repoFetchErrors.join(' / ')}`
+          : null;
+
       if (refreshGenerationRef.current !== currentGeneration) return;
-      setState((prev) => ({ ...prev, projects: mergedProjects, isLoading: false }));
+      setState((prev) => ({
+        ...prev,
+        projects: mergedProjects,
+        isLoading: false,
+        error: combinedRepoError,
+      }));
 
       // 3. アクティブな自分のリポジトリ＋指定された外部リポジトリを対象に各 Feature を並列取得
       //    （直前の GraphQL 取得で pushedAt/updatedAt が記録済みのため、変化がないリポジトリの REST ポーリングは自動スキップされる）
@@ -372,7 +381,7 @@ export function App() {
         rateLimit: getLatestRateLimit(),
         lastRefreshedAt: new Date(),
         isRefreshing: false,
-        error: null,
+        error: combinedRepoError,
       }));
     } catch (err: any) {
       if (refreshGenerationRef.current !== currentGeneration) return;
@@ -487,7 +496,7 @@ export function App() {
 
   const effectiveMonitoredRepos =
     state.projects.length > 0
-      ? state.projects.map((p) => p.fullName)
+      ? state.projects.filter((p) => !p.error && Boolean(p.owner)).map((p) => p.fullName)
       : settings.repositories;
 
   return (

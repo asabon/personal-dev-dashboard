@@ -535,4 +535,3 @@ describe('githubApi - Actions 使用量および倍率計算テスト', () => {
     expect(selected).not.toContain('asabon/dormant-2023');
   });
 });
-
