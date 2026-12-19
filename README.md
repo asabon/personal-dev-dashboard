@@ -1,6 +1,6 @@
 # Personal Dev Dashboard 🚀
 
-> 個人開発者のための **GitHub Actions 使用状況 & 複数リポジトリ PR × CI 統合ダッシュボード**
+> 個人開発者のための **GitHub Actions 使用状況 & Self-hosted Runner 統合ダッシュボード**
 
 [![CI](https://github.com/asabon/personal-dev-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/asabon/personal-dev-dashboard/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/asabon/personal-dev-dashboard)](https://github.com/asabon/personal-dev-dashboard/releases)
@@ -13,7 +13,6 @@
 個人開発で複数のリポジトリを並行して動かしていると、以下のような不便が生じがちです：
 
 - **「今月 Actions をどれくらい稼働・消費させたか」** を確認するために設定の課金画面まで潜る必要がある
-- 各リポジトリの **「どの PR の CI が動いていて、どれが落ちたか」** を 1 画面でパッと一覧できない
 - 自前で動かしている **セルフホステッドランナー（Self-Hosted Runner）** が今動いているのかオフラインなのか分からない
 
 **Personal Dev Dashboard** は、これらの情報をブラウザ 1 画面でリアルタイムに俯瞰できる、**完全クライアント完結型 (Zero-Backend SPA)** のダッシュボードです。
@@ -44,7 +43,7 @@
 - **⚡ 完全クライアント完結 (Zero-Backend / BYOK)**:
   - 外部バックエンドサーバーやプロキシ API は一切不要。静的配信（GitHub Pages）だけで安全に動作します。
 - **🚨 状況サマリーバー (Dashboard Highlights)**:
-  - 画面最上部に異常（CI 失敗、Actions 枠の警戒、Runner 停止）や実行中ジョブの要約を集約表示。
+  - 画面最上部に異常（Actions 枠の警戒、Runner 停止）の要約を集約表示。
   - クリックまたはタップで該当カードへ即座にスムーズスクロール。
 - **🪟 幅狭ウィンドウ常時監視 & 簡易表示モード (Compact View)**:
   - ヘッダーのトグルボタンで「詳細モード」と「簡易表示モード（アコーディオン折りたたみ）」をワンクリック切り替え。
@@ -62,20 +61,11 @@
 > 本アプリケーションは明細版 Billing API（`billing/usage`）と GraphQL の公開設定判定（`isPrivate`）を用いて、**Public と確認できたリポジトリの無料実行時間を除外** して無料枠消費量を集計します（カード上に `Public 除外` バッジを表示し、除外された Public 分と総計も確認できます）。  
 > リポジトリ名不明・削除済みリポジトリ等は安全側として集計に含まれ、権限や環境により明細版 API や公開判定が利用できない場合は自動的に `billing/usage/summary` へフォールバック（`Public 含む` バッジ表示）します。
 
-- **⚡ Actions Status (リポジトリ横断のワークフロー稼働・障害監視)**:
-  - 監視対象リポジトリすべての Actions ワークフロー（`push`, `release`, `pull_request`, `schedule`, `workflow_dispatch` 等）を横断監視。
-  - **「現在実行中（Running）」および「最新状態が失敗（Failed）のまま未解決」のワークフローのみ**をタイムライン形式で抽出し、再実行（Re-run）や修正 push・新タグ打ちで後続 Run が成功すると自動的にリストから消去（クローズ・マージ済み PR の過去の失敗も自動除外）。
-  - 問題がない平常時は `All Passed` バッジでクリーンに表示。
-- **🔀 Open PRs (複数リポジトリの PR & CI 統合ビュー)**:
-  - 監視対象リポジトリのうち、**Open な Pull Request が存在するリポジトリ（または取得エラーがあるリポジトリ）のみ**を自動抽出して表示（Open PR が 0 件かつエラーのないリポジトリは非表示にして画面の余白を最適化）。
-  - PR を開く前から `All passed (3/3)`、`1 failed (2/3 passed)`、`3 Checks (2 passed, 1 running)` 等のチェック詳細（分子/分母）が一目で把握可能。
-  - リポジトリ階層でも `2/2 PRs passed` や `1/2 PRs failed` と PR 単位の状況を集約表示。
-  - 失敗したチェックの詳細ログへワンクリックでジャンプ可能。
 - **🖥️ Self-hosted Runners (セルフホステッドランナー監視・任意)**:
   - リポジトリまたは Organization の Self-Hosted Runners の稼働状況（online / busy / offline）を一覧表示。
 - **📦 GitHub セクション見出し & 統一されたカード階層**:
   - 将来の他サービス拡張も見据え、`GitHub` セクション見出し行にアカウント名（`Logged in as @username`）、監視リポジトリ数、`API残数` を集約。
-  - セクション配下の **`Actions Usage` / `Self-hosted Runners` / `Actions Status` / `Open PRs`** を統一された親カードデザイン・英語タイトルで整理。
+  - セクション配下の **`Actions Usage` / `Self-hosted Runners`** を統一された親カードデザイン・英語タイトルで整理。
   - メイン画面は「閲覧・監視（Glanceable）」に特化し、リポジトリや Runner の登録・削除・設定変更は設定画面（⚙️）に一元化して誤操作を防止。
 - **🎮 トークン不要のデモモード (?demo=true)**:
   - URL に `?demo=true` を付けるだけで、PAT なしで誰でもすぐに動くダッシュボードを体験可能。

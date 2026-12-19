@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { DebugBar } from './DebugBar';
 import type { DashboardFeatureDefinition } from '../features/types';
-import { OVERALL_DEBUG_PRESETS } from '../data/coreDebugScenarios';
 
 const mockFeature: DashboardFeatureDefinition = {
   id: 'actionsUsage',
@@ -35,21 +34,16 @@ const mockFeature: DashboardFeatureDefinition = {
 describe('DebugBar', () => {
   it('デバッグバーとプリセットボタンが表示され、プリセットクリック時に onSelectPreset が呼ばれること', () => {
     const onSelectPreset = vi.fn();
-    const onSelectFeatureScenario = vi.fn();
-    const onSelectRepositoriesScenario = vi.fn();
-    const onSelectRateLimitScenario = vi.fn();
 
     render(
       <DebugBar
         features={[mockFeature]}
         selectedPresetId="healthy"
         featureScenarioSelections={{ actionsUsage: 'normal' }}
-        repositoriesScenarioId="normal"
         rateLimitScenarioId="healthy"
         onSelectPreset={onSelectPreset}
-        onSelectFeatureScenario={onSelectFeatureScenario}
-        onSelectRepositoriesScenario={onSelectRepositoriesScenario}
-        onSelectRateLimitScenario={onSelectRateLimitScenario}
+        onSelectFeatureScenario={vi.fn()}
+        onSelectRateLimitScenario={vi.fn()}
       />
     );
 
@@ -65,9 +59,7 @@ describe('DebugBar', () => {
   });
 
   it('カード個別セレクタの詳細状態の変更時にハンドラが呼ばれること', () => {
-    const onSelectPreset = vi.fn();
     const onSelectFeatureScenario = vi.fn();
-    const onSelectRepositoriesScenario = vi.fn();
     const onSelectRateLimitScenario = vi.fn();
 
     render(
@@ -75,11 +67,9 @@ describe('DebugBar', () => {
         features={[mockFeature]}
         selectedPresetId="healthy"
         featureScenarioSelections={{ actionsUsage: 'normal' }}
-        repositoriesScenarioId="normal"
         rateLimitScenarioId="healthy"
-        onSelectPreset={onSelectPreset}
+        onSelectPreset={vi.fn()}
         onSelectFeatureScenario={onSelectFeatureScenario}
-        onSelectRepositoriesScenario={onSelectRepositoriesScenario}
         onSelectRateLimitScenario={onSelectRateLimitScenario}
       />
     );
@@ -87,10 +77,6 @@ describe('DebugBar', () => {
     const featureDetailSelect = screen.getByLabelText(/Actions Usage の詳細状態/i);
     fireEvent.change(featureDetailSelect, { target: { value: 'critical' } });
     expect(onSelectFeatureScenario).toHaveBeenCalledWith('actionsUsage', 'critical');
-
-    const repoDetailSelect = screen.getByLabelText(/Repositories.*の詳細状態/i);
-    fireEvent.change(repoDetailSelect, { target: { value: 'critical' } });
-    expect(onSelectRepositoriesScenario).toHaveBeenCalledWith('critical');
 
     const rateLimitDetailSelect = screen.getByLabelText(/Rate Limit.*の詳細状態/i);
     fireEvent.change(rateLimitDetailSelect, { target: { value: 'exhausted' } });
@@ -105,11 +91,9 @@ describe('DebugBar', () => {
         features={[mockFeature]}
         selectedPresetId="healthy"
         featureScenarioSelections={{ actionsUsage: 'normal' }}
-        repositoriesScenarioId="normal"
         rateLimitScenarioId="healthy"
         onSelectPreset={vi.fn()}
         onSelectFeatureScenario={onSelectFeatureScenario}
-        onSelectRepositoriesScenario={vi.fn()}
         onSelectRateLimitScenario={vi.fn()}
       />
     );
@@ -125,20 +109,18 @@ describe('DebugBar', () => {
         features={[mockFeature]}
         selectedPresetId="healthy"
         featureScenarioSelections={{ actionsUsage: 'normal' }}
-        repositoriesScenarioId="normal"
         rateLimitScenarioId="healthy"
         onSelectPreset={vi.fn()}
         onSelectFeatureScenario={vi.fn()}
-        onSelectRepositoriesScenario={vi.fn()}
         onSelectRateLimitScenario={vi.fn()}
       />
     );
 
     const toggleButton = screen.getByRole('button', { name: /カード個別設定を閉じる/i });
-    expect(screen.getByLabelText(/Repositories.*の詳細状態/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Rate Limit.*の詳細状態/i)).toBeInTheDocument();
 
     fireEvent.click(toggleButton);
-    expect(screen.queryByLabelText(/Repositories.*の詳細状態/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Rate Limit.*の詳細状態/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /カード個別設定/i })).toBeInTheDocument();
   });
 });

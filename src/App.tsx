@@ -8,7 +8,7 @@ import type {
 import { loadSettings, saveSettings, clearSettings, createDefaultSettings } from './services/storage';
 import {
   clearRepositoryVisibilityCache,
-  clearWorkflowRunsCache,
+  clearRepoRunnersCache,
   fetchRepositoryPRs,
   fetchViewerOwnedRepositoriesAndPRs,
   getLatestRateLimit,
@@ -16,7 +16,6 @@ import {
 } from './services/githubApi';
 import { Header } from './components/Header';
 import { DashboardSummaryBar } from './components/DashboardSummaryBar';
-import { RepositoriesCard } from './components/RepositoriesCard';
 import { SettingsModal } from './components/SettingsModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { dashboardFeatures, isFeatureEnabled } from './features/registry';
@@ -27,9 +26,7 @@ import {
 } from './data/mockData';
 import { DebugBar } from './components/DebugBar';
 import {
-  REPOSITORIES_DEBUG_SCENARIOS,
   RATE_LIMIT_DEBUG_SCENARIOS,
-  OVERALL_DEBUG_PRESETS,
   type OverallDebugPreset,
 } from './data/coreDebugScenarios';
 
@@ -79,15 +76,14 @@ export function App() {
 
   const [state, setState] = useState<DashboardState>(() => {
     if (isDebugMode) {
-      const initialRepos = REPOSITORIES_DEBUG_SCENARIOS.find((s) => s.id === 'normal') ?? REPOSITORIES_DEBUG_SCENARIOS[0];
       const initialRateLimit = RATE_LIMIT_DEBUG_SCENARIOS.find((s) => s.id === 'healthy') ?? RATE_LIMIT_DEBUG_SCENARIOS[0];
       return {
-        isLoading: initialRepos.value.isLoading,
+        isLoading: false,
         isRefreshing: false,
         lastRefreshedAt: new Date(),
         rateLimit: initialRateLimit.value,
-        projects: initialRepos.value.projects,
-        error: initialRepos.value.error,
+        projects: DEMO_PROJECTS,
+        error: null,
       };
     }
     if (isDemoMode) {
@@ -153,21 +149,17 @@ export function App() {
     if (!isDebugMode) return {};
     return Object.fromEntries(dashboardFeatures.map((f) => [f.id, 'normal']));
   });
-  const [repositoriesScenarioId, setRepositoriesScenarioId] = useState<string>('normal');
   const [rateLimitScenarioId, setRateLimitScenarioId] = useState<string>('healthy');
 
   // デバッグモード: 全体プリセット選択ハンドラ
   const handleSelectPreset = useCallback((preset: OverallDebugPreset) => {
     setSelectedPresetId(preset.id);
-    setRepositoriesScenarioId(preset.scenarioIds.repositories);
     setRateLimitScenarioId(preset.scenarioIds.rateLimit);
 
-    const repoScenario = REPOSITORIES_DEBUG_SCENARIOS.find((s) => s.id === preset.scenarioIds.repositories);
     const rateLimitScenario = RATE_LIMIT_DEBUG_SCENARIOS.find((s) => s.id === preset.scenarioIds.rateLimit);
 
     setState((prev) => ({
       ...prev,
-      ...(repoScenario ? repoScenario.value : {}),
       rateLimit: rateLimitScenario ? rateLimitScenario.value : prev.rateLimit,
     }));
 
@@ -198,21 +190,6 @@ export function App() {
       setFeatureStates((prev) => ({
         ...prev,
         [featureId]: scenario.state,
-      }));
-    }
-  }, []);
-
-  // デバッグモード: 個別 Repositories シナリオ選択ハンドラ
-  const handleSelectRepositoriesScenario = useCallback((scenarioId: string) => {
-    setSelectedPresetId(null);
-    setRepositoriesScenarioId(scenarioId);
-    const scenario = REPOSITORIES_DEBUG_SCENARIOS.find((s) => s.id === scenarioId);
-    if (scenario) {
-      setState((prev) => ({
-        ...prev,
-        projects: scenario.value.projects,
-        isLoading: scenario.value.isLoading,
-        error: scenario.value.error,
       }));
     }
   }, []);
@@ -250,7 +227,7 @@ export function App() {
     const currentGeneration = ++refreshGenerationRef.current;
 
     if (!isSilent) {
-      clearWorkflowRunsCache();
+      clearRepoRunnersCache();
       clearRepositoryVisibilityCache();
       setState((prev) => ({ ...prev, isRefreshing: true }));
     }
@@ -283,7 +260,7 @@ export function App() {
         isLoading: prev.projects.length === 0,
       }));
 
-      // 1. 自分の全リポジトリ（非アーカイブ・最大100件）と Open PR / CI を 1 回の GraphQL で一括取得
+      // 1. 自分の全リポジトリ（非アーカイブ・最大100件）を 1 回の GraphQL で一括取得
       let ownedProjects: RepositoryDashboardData[] = [];
       let ownedErrorProject: RepositoryDashboardData | null = null;
       try {
@@ -298,12 +275,11 @@ export function App() {
           name: settings.username,
           fullName: settings.username,
           isPrivate: false,
-          pullRequests: [],
           error: errorMsg,
         };
       }
 
-      // 2. 指定された外部リポジトリ（自分のリポジトリ一括取得に含まれないもの）の PR / CI を取得
+      // 2. 指定された外部リポジトリ（自分のリポジトリ一括取得に含まれないもの）のメタデータを取得
       const ownedMap = new Map(
         ownedProjects.map((p) => [p.fullName.toLowerCase(), p])
       );
@@ -320,7 +296,6 @@ export function App() {
               name: '',
               fullName: repoFullName,
               isPrivate: false,
-              pullRequests: [],
               error: 'リポジトリ名が不正です (owner/repo 形式である必要があります)',
             } as RepositoryDashboardData;
           }
@@ -335,7 +310,6 @@ export function App() {
               name,
               fullName: repoFullName,
               isPrivate: prevRepo?.isPrivate ?? false,
-              pullRequests: prevRepo?.pullRequests ?? [],
               error: err?.message || 'リポジトリ情報の取得に失敗しました',
             } as RepositoryDashboardData;
           }
@@ -493,7 +467,7 @@ export function App() {
     if (window.confirm('ダッシュボードの設定とトークンを消去して初期化しますか？')) {
       refreshGenerationRef.current += 1;
       clearSettings();
-      clearWorkflowRunsCache();
+      clearRepoRunnersCache();
       clearRepositoryVisibilityCache();
       setSettings({
         ...createDefaultSettings(),
@@ -536,11 +510,9 @@ export function App() {
           features={dashboardFeatures}
           selectedPresetId={selectedPresetId}
           featureScenarioSelections={featureScenarioSelections}
-          repositoriesScenarioId={repositoriesScenarioId}
           rateLimitScenarioId={rateLimitScenarioId}
           onSelectPreset={handleSelectPreset}
           onSelectFeatureScenario={handleSelectFeatureScenario}
-          onSelectRepositoriesScenario={handleSelectRepositoriesScenario}
           onSelectRateLimitScenario={handleSelectRateLimitScenario}
         />
       )}
@@ -577,7 +549,6 @@ export function App() {
 
         {/* Dashboard Status Highlights */}
         <DashboardSummaryBar
-          projects={state.projects}
           featureAlerts={dashboardFeatures.flatMap((feature) => {
             if (!isFeatureEnabled(feature, settings.features)) return [];
             const data = featureStates[feature.id]?.data;
@@ -631,15 +602,6 @@ export function App() {
               />
             );
           })}
-
-          {/* Open PRs Section */}
-          <RepositoriesCard
-            repositories={effectiveMonitoredRepos}
-            projects={state.projects}
-            isLoading={state.isLoading}
-            isCompact={viewMode === 'compact'}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
         </section>
       </main>
 

@@ -19,7 +19,6 @@ describe('SettingsModal', () => {
     features: {
       actionsUsage: { enabled: true, options: {} },
       selfHostedRunners: { enabled: false, options: {} },
-      workflowRuns: { enabled: true, options: {} },
     },
     monitoredOrgs: [],
   };

@@ -1,17 +1,9 @@
 import type {
-  ActionCheck,
   ActionsUsage,
   ActionsUsageAggregationMode,
-  CheckConclusion,
-  CheckStatus,
-  OverallCiState,
-  PullRequestItem,
   RepositoryDashboardData,
   UserRepositoryOption,
   SelfHostedRunner,
-  WorkflowRunItem,
-  WorkflowRunStatus,
-  WorkflowRunConclusion,
 } from '../types';
 
 export interface RateLimitInfo {
@@ -517,52 +509,6 @@ export async function fetchOrgActionsUsage(pat: string, orgName: string): Promis
   );
 }
 
-const PR_NODES_FRAGMENT = `
-  pullRequests(first: 20, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) {
-    nodes {
-      id
-      number
-      title
-      url
-      updatedAt
-      headRefName
-      author {
-        login
-        avatarUrl
-      }
-      commits(last: 1) {
-        nodes {
-          commit {
-            oid
-            abbreviatedOid
-            statusCheckRollup {
-              state
-              contexts(first: 25) {
-                nodes {
-                  __typename
-                  ... on CheckRun {
-                    id
-                    name
-                    status
-                    conclusion
-                    detailsUrl
-                  }
-                  ... on StatusContext {
-                    id
-                    context
-                    state
-                    targetUrl
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-`;
-
 const REPO_PRS_QUERY = `
   query GetRepositoryPRsAndChecks($owner: String!, $name: String!) {
     repository(owner: $owner, name: $name) {
@@ -571,7 +517,6 @@ const REPO_PRS_QUERY = `
       isFork
       pushedAt
       updatedAt
-      ${PR_NODES_FRAGMENT}
     }
   }
 `;
@@ -595,7 +540,6 @@ const VIEWER_OWNED_REPOS_PRS_QUERY = `
           owner {
             login
           }
-          ${PR_NODES_FRAGMENT}
         }
       }
     }
@@ -605,109 +549,28 @@ const VIEWER_OWNED_REPOS_PRS_QUERY = `
 interface RepoActivityRecord {
   pat: string;
   activityAt: string;
-  hasPendingPrCi: boolean;
-  openPrNumbers: Set<number>;
-  openPrHeadBranches: Set<string>;
 }
 
 /**
- * リポジトリごとの最新活動日時（pushedAt / updatedAt / PR状態）および Open PR 一覧を記録するキャッシュ（スマート差分ポーリング & PR 状態判定用）
+ * リポジトリごとの最新活動日時（pushedAt / updatedAt）を記録するキャッシュ（ランナー再ポーリング抑制用）
  */
 const repoActivityTimestamps = new Map<string, RepoActivityRecord>();
 
 /**
- * リポジトリの最新活動日時および Open PR 状態の指紋・一覧をキャッシュに記録する
+ * リポジトリの最新活動日時をキャッシュに記録する
  */
 export function recordRepositoryActivity(
   pat: string,
   repoFullName: string,
   pushedAt?: string | null,
-  updatedAt?: string | null,
-  pullRequests: PullRequestItem[] = []
+  updatedAt?: string | null
 ): void {
   const trimmedPat = pat.trim();
-  const prFingerprint = pullRequests
-    .map((pr) => `${pr.number}:${pr.headSha}:${pr.updatedAt}:${pr.overallCiState}`)
-    .join(',');
-  const activityAt = [pushedAt, updatedAt, prFingerprint].filter(Boolean).join('|');
+  const activityAt = [pushedAt, updatedAt].filter(Boolean).join('|');
   if (!trimmedPat || !repoFullName || !activityAt) return;
-  const hasPendingPrCi = pullRequests.some((pr) => pr.overallCiState === 'PENDING');
-  const openPrNumbers = new Set(
-    pullRequests.map((pr) => pr.number).filter((n) => typeof n === 'number')
-  );
-  const openPrHeadBranches = new Set(
-    pullRequests.map((pr) => pr.headBranch).filter(Boolean)
-  );
   repoActivityTimestamps.set(repoFullName.toLowerCase(), {
     pat: trimmedPat,
     activityAt,
-    hasPendingPrCi,
-    openPrNumbers,
-    openPrHeadBranches,
-  });
-}
-
-/**
- * GraphQL の pullRequests.nodes 配列を PullRequestItem 配列へ変換する
- */
-function parseGraphqlPullRequests(prNodes: any[]): PullRequestItem[] {
-  if (!Array.isArray(prNodes)) return [];
-
-  return prNodes.map((pr: any) => {
-    const latestCommit = pr.commits?.nodes?.[0]?.commit;
-    const rollup = latestCommit?.statusCheckRollup;
-    const contextNodes = rollup?.contexts?.nodes || [];
-
-    const checks: ActionCheck[] = contextNodes.map((c: any) => {
-      if (c.__typename === 'CheckRun') {
-        return {
-          id: c.id,
-          name: c.name,
-          status: c.status as CheckStatus,
-          conclusion: c.conclusion as CheckConclusion,
-          detailsUrl: c.detailsUrl || '',
-        };
-      }
-      // StatusContext (コミットステータス) の場合
-      const statusMap: Record<string, { status: CheckStatus; conclusion: CheckConclusion }> = {
-        SUCCESS: { status: 'COMPLETED', conclusion: 'SUCCESS' },
-        FAILURE: { status: 'COMPLETED', conclusion: 'FAILURE' },
-        ERROR: { status: 'COMPLETED', conclusion: 'FAILURE' },
-        PENDING: { status: 'IN_PROGRESS', conclusion: null },
-      };
-      const mapped = statusMap[c.state] || { status: 'COMPLETED', conclusion: 'NEUTRAL' };
-      return {
-        id: c.id,
-        name: c.context,
-        status: mapped.status,
-        conclusion: mapped.conclusion,
-        detailsUrl: c.targetUrl || '',
-      };
-    });
-
-    let overallCiState: OverallCiState = 'NONE';
-    if (rollup?.state) {
-      if (rollup.state === 'SUCCESS') overallCiState = 'SUCCESS';
-      else if (['FAILURE', 'ERROR'].includes(rollup.state)) overallCiState = 'FAILURE';
-      else if (['PENDING', 'EXPECTED'].includes(rollup.state)) overallCiState = 'PENDING';
-    }
-
-    return {
-      id: pr.id,
-      number: pr.number,
-      title: pr.title,
-      url: pr.url,
-      updatedAt: pr.updatedAt,
-      author: {
-        login: pr.author?.login || 'ghost',
-        avatarUrl: pr.author?.avatarUrl || '',
-      },
-      headBranch: pr.headRefName,
-      headSha: latestCommit?.oid || '',
-      shortSha: latestCommit?.abbreviatedOid || '',
-      overallCiState,
-      checks,
-    };
   });
 }
 
@@ -720,7 +583,7 @@ export async function fetchViewerOwnedRepositoriesAndPRs(
   const trimmedPat = pat.trim();
   if (!trimmedPat) return [];
 
-  const cacheGeneration = workflowRunsCacheGeneration;
+  const cacheGeneration = repoCacheGeneration;
 
   const res = await fetch('https://api.github.com/graphql', {
     method: 'POST',
@@ -759,10 +622,9 @@ export async function fetchViewerOwnedRepositoriesAndPRs(
       const fullName = repo.nameWithOwner || `${owner}/${name}`;
       const pushedAt = typeof repo.pushedAt === 'string' ? repo.pushedAt : undefined;
       const updatedAt = typeof repo.updatedAt === 'string' ? repo.updatedAt : undefined;
-      const pullRequests = parseGraphqlPullRequests(repo.pullRequests?.nodes || []);
 
-      if (cacheGeneration === workflowRunsCacheGeneration) {
-        recordRepositoryActivity(trimmedPat, fullName, pushedAt, updatedAt, pullRequests);
+      if (cacheGeneration === repoCacheGeneration) {
+        recordRepositoryActivity(trimmedPat, fullName, pushedAt, updatedAt);
       }
 
       return {
@@ -773,7 +635,6 @@ export async function fetchViewerOwnedRepositoriesAndPRs(
         isFork: Boolean(repo.isFork),
         pushedAt,
         updatedAt,
-        pullRequests,
       };
     });
 }
@@ -787,7 +648,7 @@ export async function fetchRepositoryPRs(
   name: string
 ): Promise<RepositoryDashboardData> {
   const trimmedPat = pat.trim();
-  const cacheGeneration = workflowRunsCacheGeneration;
+  const cacheGeneration = repoCacheGeneration;
 
   const res = await fetch('https://api.github.com/graphql', {
     method: 'POST',
@@ -816,7 +677,6 @@ export async function fetchRepositoryPRs(
       name,
       fullName: `${owner}/${name}`,
       isPrivate: false,
-      pullRequests: [],
       error: message,
     };
   }
@@ -828,7 +688,6 @@ export async function fetchRepositoryPRs(
       name,
       fullName: `${owner}/${name}`,
       isPrivate: false,
-      pullRequests: [],
       error: 'リポジトリが見つかりません（アクセス権限または名前をご確認ください）',
     };
   }
@@ -836,10 +695,9 @@ export async function fetchRepositoryPRs(
   const fullName = repo.nameWithOwner || `${owner}/${name}`;
   const pushedAt = typeof repo.pushedAt === 'string' ? repo.pushedAt : undefined;
   const updatedAt = typeof repo.updatedAt === 'string' ? repo.updatedAt : undefined;
-  const pullRequests = parseGraphqlPullRequests(repo.pullRequests?.nodes || []);
 
-  if (cacheGeneration === workflowRunsCacheGeneration) {
-    recordRepositoryActivity(trimmedPat, fullName, pushedAt, updatedAt, pullRequests);
+  if (cacheGeneration === repoCacheGeneration) {
+    recordRepositoryActivity(trimmedPat, fullName, pushedAt, updatedAt);
   }
 
   return {
@@ -850,7 +708,6 @@ export async function fetchRepositoryPRs(
     isFork: Boolean(repo.isFork),
     pushedAt,
     updatedAt,
-    pullRequests,
   };
 }
 
@@ -944,7 +801,7 @@ async function fetchRepositoryRunners(
     recordedActivity && recordedActivity.pat === trimmedPat
       ? recordedActivity.activityAt
       : undefined;
-  const cacheGeneration = workflowRunsCacheGeneration;
+  const cacheGeneration = repoCacheGeneration;
 
   // 前回ランナーが 0 台だったリポジトリは、10分以内（またはリポジトリ更新がない間）再ポーリングをスキップ
   if (
@@ -973,7 +830,7 @@ async function fetchRepositoryRunners(
 
     if (!res.ok) {
       // 権限がない場合(403/404)は空リストとしてキャッシュし、毎分の無駄な再試行を防止
-      if ((res.status === 403 || res.status === 404) && cacheGeneration === workflowRunsCacheGeneration) {
+      if ((res.status === 403 || res.status === 404) && cacheGeneration === repoCacheGeneration) {
         repoRunnersCache.set(cacheKey, {
           pat: trimmedPat,
           runners: [],
@@ -998,7 +855,7 @@ async function fetchRepositoryRunners(
       scopeName: repoFullName,
     }));
 
-    if (cacheGeneration === workflowRunsCacheGeneration) {
+    if (cacheGeneration === repoCacheGeneration) {
       repoRunnersCache.set(cacheKey, {
         pat: trimmedPat,
         runners,
@@ -1190,510 +1047,25 @@ export async function fetchAllSelfHostedRunners(
   };
 }
 
-const WORKFLOW_RUNS_CACHE_TTL_MS = 20 * 1000;
-const MAX_UNCHANGED_WORKFLOW_RUNS_TTL_MS = 10 * 60 * 1000;
-const MAX_WORKFLOW_RUN_REPOS = 20;
-const MIN_RATE_LIMIT_RESERVE = 100;
-
-const workflowRunsCache = new Map<
-  string,
-  {
-    pat: string;
-    runs: WorkflowRunItem[];
-    warning?: string;
-    incompleteCoverage?: boolean;
-    fetchedAt: number;
-    lastKnownActivityAt?: string;
-  }
->();
-const workflowAttemptConclusionCache = new Map<
-  string,
-  {
-    pat: string;
-    conclusion: WorkflowRunConclusion;
-  }
->();
-const WORKFLOW_PR_STATE_CACHE_TTL_MS = 60 * 1000; // open 状態の再検証用 TTL (1分)
-
-const workflowPrStateCache = new Map<
-  string,
-  {
-    pat: string;
-    state: 'open' | 'closed';
-    fetchedAt: number;
-  }
->();
-let workflowRunsCacheGeneration = 0;
+const MAX_AUTO_POLLED_REPOS = 20;
+let repoCacheGeneration = 0;
 
 /**
- * Actions ワークフロー実行履歴およびスマート差分ポーリング用のメモリキャッシュをクリアし、進行中の取得による再格納も無効化する
+ * リポジトリ活動日時・セルフホステッドランナーのメモリキャッシュをクリアし、進行中の取得による再格納も無効化する
  */
-export function clearWorkflowRunsCache(): void {
-  workflowRunsCache.clear();
-  workflowAttemptConclusionCache.clear();
+export function clearRepoRunnersCache(): void {
   repoActivityTimestamps.clear();
   repoRunnersCache.clear();
-  workflowPrStateCache.clear();
   latestRateLimit = null;
-  workflowRunsCacheGeneration += 1;
+  repoCacheGeneration += 1;
 }
 
-/**
- * ワークフロー実行結果が失敗（要対応）かどうかを判定する
- */
-function isFailedWorkflowConclusion(conclusion: WorkflowRunConclusion): boolean {
-  return (
-    conclusion === 'failure' ||
-    conclusion === 'timed_out' ||
-    conclusion === 'action_required' ||
-    conclusion === 'startup_failure'
-  );
-}
-
-/**
- * 単一リポジトリの直近の Actions ワークフロー実行履歴を取得する
- */
-export async function fetchRepositoryWorkflowRuns(
-  pat: string,
-  owner: string,
-  repo: string,
-  perPage = 30
-): Promise<{ runs: WorkflowRunItem[]; warning?: string; incompleteCoverage?: boolean }> {
-  const trimmedPat = pat.trim();
-  const repoFullName = `${owner}/${repo}`;
-  const cacheKey = `${repoFullName}::${perPage}`;
-  const now = Date.now();
-  const cached = workflowRunsCache.get(cacheKey);
-  const recordedActivity = repoActivityTimestamps.get(repoFullName.toLowerCase());
-  const currentActivityAt =
-    recordedActivity && recordedActivity.pat === trimmedPat
-      ? recordedActivity.activityAt
-      : undefined;
-  const cacheGeneration = workflowRunsCacheGeneration;
-
-  if (cached && cached.pat === trimmedPat) {
-    // 1. 短時間 TTL（20秒）以内の場合は無条件にキャッシュを返す
-    if (now - cached.fetchedAt < WORKFLOW_RUNS_CACHE_TTL_MS) {
-      return {
-        runs: cached.runs,
-        warning: cached.warning,
-        incompleteCoverage: cached.incompleteCoverage,
-      };
-    }
-
-    // 2. スマート差分スキップ: リポジトリの pushedAt/updatedAt/PR状態 が前回取得時から変化しておらず、
-    //    進行中（in_progress / queued 等）や失敗中の Run もない平常時は無駄なポーリングをスキップ（最大10分間）
-    //    ※失敗 Run がある場合は GitHub 上での Re-run 解消を即座に検知するためスキップしない
-    const hasPendingPrCi = Boolean(
-      recordedActivity && recordedActivity.pat === trimmedPat && recordedActivity.hasPendingPrCi
-    );
-    if (
-      now - cached.fetchedAt < MAX_UNCHANGED_WORKFLOW_RUNS_TTL_MS &&
-      currentActivityAt &&
-      cached.lastKnownActivityAt === currentActivityAt &&
-      !hasPendingPrCi &&
-      !cached.incompleteCoverage &&
-      !cached.warning &&
-      cached.runs.every(
-        (r) =>
-          r.pullRequestState === 'closed' ||
-          (r.status === 'completed' && !isFailedWorkflowConclusion(r.conclusion))
-      )
-    ) {
-      return {
-        runs: cached.runs,
-        warning: cached.warning,
-        incompleteCoverage: cached.incompleteCoverage,
-      };
-    }
-  }
-
-  // レート制限残数が少ない場合はキャッシュを返して通信を抑制
-  if (
-    latestRateLimit &&
-    latestRateLimit.remaining < MIN_RATE_LIMIT_RESERVE &&
-    latestRateLimit.resetAt.getTime() > now
-  ) {
-    return {
-      runs: cached && cached.pat === trimmedPat ? cached.runs : [],
-      warning: `${repoFullName}: GitHub API レート制限残数が少ないため (${latestRateLimit.remaining}/${latestRateLimit.limit})、Actions 実行履歴の取得を一時停止しています`,
-      incompleteCoverage: true,
-    };
-  }
-
-  try {
-    const res = await fetch(
-      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${perPage}`,
-      {
-        headers: {
-          Authorization: `Bearer ${trimmedPat}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-      }
-    );
-
-    updateRateLimitFromHeaders(res.headers);
-
-    if (!res.ok) {
-      return {
-        runs: cached && cached.pat === trimmedPat ? cached.runs : [],
-        warning: `${repoFullName}: Actions 実行履歴の取得に失敗しました (${res.status})`,
-        incompleteCoverage: true,
-      };
-    }
-
-    const data = await res.json();
-    if (!data || !Array.isArray(data.workflow_runs)) {
-      return {
-        runs: [],
-        warning: `${repoFullName}: Actions 実行履歴のレスポンス形式が不正です`,
-        incompleteCoverage: true,
-      };
-    }
-
-    const runs: WorkflowRunItem[] = data.workflow_runs.map((r: any) => {
-      // PR スコープ判定: pull_request / pull_request_target イベントのみを対象とし、
-      // push や release、schedule 等の非 PR イベントは除外する
-      // (push マージコミットに pull_requests 配列が含まれていても main 実行等を PR 誤認しないよう保護)
-      const isPrEvent = r.event === 'pull_request' || r.event === 'pull_request_target';
-
-      const pullRequestNumber = isPrEvent
-        ? (Array.isArray(r.pull_requests) && typeof r.pull_requests[0]?.number === 'number'
-            ? r.pull_requests[0].number
-            : undefined)
-        : undefined;
-
-      let pullRequestState: 'open' | 'closed' | undefined;
-      if (isPrEvent && recordedActivity && recordedActivity.pat === trimmedPat) {
-        if (typeof pullRequestNumber === 'number') {
-          if (recordedActivity.openPrNumbers.has(pullRequestNumber)) {
-            pullRequestState = 'open';
-          } else if (recordedActivity.openPrNumbers.size < 20) {
-            // 取得件数が上限（20件）未満であれば全件網羅されているため確実に closed
-            pullRequestState = 'closed';
-          }
-          // 上限に達している場合は21件目以降の可能性を考慮し、undefined のまま REST フォールバックに委ねる
-        } else if (r.head_branch) {
-          if (recordedActivity.openPrHeadBranches.has(r.head_branch)) {
-            pullRequestState = 'open';
-          } else if (recordedActivity.openPrNumbers.size < 20) {
-            pullRequestState = 'closed';
-          }
-        }
-      }
-
-      return {
-        id: r.id,
-        workflowId: typeof r.workflow_id === 'number' ? r.workflow_id : undefined,
-        pullRequestNumber,
-        pullRequestState,
-        headRepositoryFullName:
-          typeof r.head_repository?.full_name === 'string'
-            ? r.head_repository.full_name
-            : undefined,
-        runAttempt: typeof r.run_attempt === 'number' ? r.run_attempt : undefined,
-        runStartedAt: r.run_started_at || r.created_at || new Date().toISOString(),
-        repoFullName,
-        workflowName: r.name || 'Workflow',
-        displayTitle: r.display_title || r.head_commit?.message?.split('\n')[0] || r.name || 'Run',
-        runNumber: r.run_number || 0,
-        event: r.event || 'unknown',
-        status: (r.status || 'completed') as WorkflowRunStatus,
-        conclusion: (r.conclusion ?? null) as WorkflowRunConclusion,
-        htmlUrl: r.html_url || `https://github.com/${repoFullName}/actions`,
-        headBranch: r.head_branch || '',
-        shortSha: typeof r.head_sha === 'string' ? r.head_sha.slice(0, 7) : '',
-        actor: {
-          login: r.actor?.login || r.triggering_actor?.login || 'github-actions',
-          avatarUrl: r.actor?.avatar_url || r.triggering_actor?.avatar_url || '',
-        },
-        createdAt: r.created_at || new Date().toISOString(),
-        updatedAt: r.updated_at || r.created_at || new Date().toISOString(),
-      };
-    });
-
-    // 1. 再実行（run_attempt > 1）が cancelled / skipped / neutral / stale で終わった場合、
-    //    直前の試行から未解決の失敗ステータスを復元する（キャッシュ再利用＋レート制限保護）
-    //    ※ PR 状態の解決前に実行結果を復元することで、直前失敗が復元された PR Run も確実に PR 状態判定の対象とする
-    let attemptLookupIncomplete = false;
-    let attemptWarning: string | undefined;
-
-    for (const run of runs) {
-      if (
-        run.status === 'completed' &&
-        run.conclusion !== 'success' &&
-        !isFailedWorkflowConclusion(run.conclusion) &&
-        typeof run.runAttempt === 'number' &&
-        run.runAttempt > 1
-      ) {
-        for (let attempt = run.runAttempt - 1; attempt >= 1; attempt -= 1) {
-          const attemptCacheKey = `${repoFullName}::${run.id}::${attempt}`;
-          const cachedAttempt = workflowAttemptConclusionCache.get(attemptCacheKey);
-          if (cachedAttempt && cachedAttempt.pat === trimmedPat) {
-            if (
-              cachedAttempt.conclusion === 'success' ||
-              isFailedWorkflowConclusion(cachedAttempt.conclusion)
-            ) {
-              run.conclusion = cachedAttempt.conclusion;
-              break;
-            }
-            continue;
-          }
-
-          if (
-            latestRateLimit &&
-            latestRateLimit.remaining < MIN_RATE_LIMIT_RESERVE &&
-            latestRateLimit.resetAt.getTime() > Date.now()
-          ) {
-            attemptLookupIncomplete = true;
-            attemptWarning = `${repoFullName}: GitHub API レート制限残数が少ないため、再実行前の試行履歴の確認を一部スキップしました`;
-            break;
-          }
-          try {
-            const attemptRes = await fetch(
-              `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${encodeURIComponent(String(run.id))}/attempts/${attempt}`,
-              {
-                headers: {
-                  Authorization: `Bearer ${trimmedPat}`,
-                  Accept: 'application/vnd.github+json',
-                  'X-GitHub-Api-Version': '2022-11-28',
-                },
-              }
-            );
-            updateRateLimitFromHeaders(attemptRes.headers);
-            if (!attemptRes.ok) {
-              attemptLookupIncomplete = true;
-              attemptWarning = `${repoFullName}: 再実行前の試行履歴の取得に失敗しました (${attemptRes.status})`;
-              break;
-            }
-            const attemptData = await attemptRes.json();
-            const priorConclusion = (attemptData?.conclusion ?? null) as WorkflowRunConclusion;
-            if (cacheGeneration === workflowRunsCacheGeneration) {
-              workflowAttemptConclusionCache.set(attemptCacheKey, {
-                pat: trimmedPat,
-                conclusion: priorConclusion,
-              });
-            }
-            if (priorConclusion === 'success' || isFailedWorkflowConclusion(priorConclusion)) {
-              run.conclusion = priorConclusion;
-              break;
-            }
-          } catch {
-            attemptLookupIncomplete = true;
-            attemptWarning = `${repoFullName}: 再実行前の試行履歴の取得中に通信エラーが発生しました`;
-            break;
-          }
-        }
-      }
-    }
-
-    // 2. recordedActivity が未記録または上限到達のリポジトリで、失敗または進行中の PR ワークフローがある場合、
-    //    PR ステータスキャッシュまたは GitHub API から PR 状態（open / closed）を補完する
-    let prLookupIncomplete = false;
-    let prLookupWarning: string | undefined;
-
-    for (const run of runs) {
-      const isPrEvent = run.event === 'pull_request' || run.event === 'pull_request_target';
-
-      if (
-        isPrEvent &&
-        run.pullRequestState === undefined &&
-        (typeof run.pullRequestNumber === 'number' || Boolean(run.headBranch)) &&
-        (run.status !== 'completed' || isFailedWorkflowConclusion(run.conclusion))
-      ) {
-        const prIdentifier = run.pullRequestNumber ? `pr:${run.pullRequestNumber}` : `branch:${run.headBranch}`;
-        const prCacheKey = `${repoFullName}::${prIdentifier}`;
-        const cachedPr = workflowPrStateCache.get(prCacheKey);
-        if (
-          cachedPr &&
-          cachedPr.pat === trimmedPat &&
-          Date.now() - cachedPr.fetchedAt < WORKFLOW_PR_STATE_CACHE_TTL_MS
-        ) {
-          run.pullRequestState = cachedPr.state;
-          continue;
-        }
-
-        if (
-          trimmedPat &&
-          (!latestRateLimit ||
-            latestRateLimit.remaining >= MIN_RATE_LIMIT_RESERVE ||
-            latestRateLimit.resetAt.getTime() <= Date.now())
-        ) {
-          try {
-            const prEndpoint =
-              typeof run.pullRequestNumber === 'number'
-                ? `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(String(run.pullRequestNumber))}`
-                : `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?head=${encodeURIComponent(run.headRepositoryFullName ? `${run.headRepositoryFullName.split('/')[0]}:${run.headBranch}` : run.headBranch)}&state=all`;
-
-            const prRes = await fetch(prEndpoint, {
-              headers: {
-                Authorization: `Bearer ${trimmedPat}`,
-                Accept: 'application/vnd.github+json',
-                'X-GitHub-Api-Version': '2022-11-28',
-              },
-            });
-            updateRateLimitFromHeaders(prRes.headers);
-            if (prRes.ok) {
-              const prData = await prRes.json();
-              let state: 'open' | 'closed';
-              if (Array.isArray(prData)) {
-                state = prData.some((p: any) => p?.state === 'open') ? 'open' : 'closed';
-              } else {
-                state = prData.state === 'closed' ? 'closed' : 'open';
-              }
-              if (cacheGeneration === workflowRunsCacheGeneration) {
-                workflowPrStateCache.set(prCacheKey, {
-                  pat: trimmedPat,
-                  state,
-                  fetchedAt: Date.now(),
-                });
-              }
-              run.pullRequestState = state;
-            } else if (prRes.status === 404) {
-              if (cacheGeneration === workflowRunsCacheGeneration) {
-                workflowPrStateCache.set(prCacheKey, {
-                  pat: trimmedPat,
-                  state: 'closed',
-                  fetchedAt: Date.now(),
-                });
-              }
-              run.pullRequestState = 'closed';
-            } else {
-              prLookupIncomplete = true;
-              prLookupWarning = `${repoFullName}: Pull Request 状態の取得に失敗しました (${prRes.status})`;
-            }
-          } catch {
-            prLookupIncomplete = true;
-            prLookupWarning = `${repoFullName}: Pull Request 状態の取得中に通信エラーが発生しました`;
-          }
-        } else if (trimmedPat && latestRateLimit && latestRateLimit.remaining < MIN_RATE_LIMIT_RESERVE) {
-          prLookupIncomplete = true;
-          prLookupWarning = `${repoFullName}: GitHub API レート制限残数が少ないため、Pull Request 状態の確認を一部スキップしました`;
-          break;
-        }
-      }
-    }
-
-    const combinedWarning =
-      [attemptWarning, prLookupWarning].filter(Boolean).join('\n') || undefined;
-    const combinedIncomplete = attemptLookupIncomplete || prLookupIncomplete;
-
-    if (cacheGeneration === workflowRunsCacheGeneration) {
-      const latestActivity = repoActivityTimestamps.get(repoFullName.toLowerCase());
-      workflowRunsCache.set(cacheKey, {
-        pat: trimmedPat,
-        runs,
-        warning: combinedWarning,
-        incompleteCoverage: combinedIncomplete,
-        fetchedAt: Date.now(),
-        lastKnownActivityAt:
-          latestActivity && latestActivity.pat === trimmedPat
-            ? latestActivity.activityAt
-            : currentActivityAt,
-      });
-    }
-
-    return {
-      runs,
-      warning: combinedWarning,
-      incompleteCoverage: combinedIncomplete,
-    };
-  } catch (err) {
-    console.warn(`Failed to fetch workflow runs for ${repoFullName}:`, err);
-    return {
-      runs: cached && cached.pat === trimmedPat ? cached.runs : [],
-      warning: `${repoFullName}: Actions 実行履歴の取得中に通信エラーが発生しました`,
-      incompleteCoverage: true,
-    };
-  }
-}
-
-/**
- * 監視対象リポジトリ群の直近 Actions ワークフロー実行履歴を横断取得・ソートする
- */
-export async function fetchAllWorkflowRuns(
-  pat: string,
-  repositories: string[],
-  perRepoLimit = 30
-): Promise<{ runs: WorkflowRunItem[]; warning?: string; incompleteCoverage?: boolean }> {
-  const trimmedPat = pat.trim();
-  if (!trimmedPat || repositories.length === 0) {
-    return { runs: [] };
-  }
-
-  const targetRepositories = repositories.slice(0, MAX_WORKFLOW_RUN_REPOS);
-  const skippedCount = repositories.length - targetRepositories.length;
-
-  const results = await Promise.all(
-    targetRepositories.map(async (repoFullName) => {
-      const [owner, name] = repoFullName.split('/');
-      if (!owner || !name) {
-        return {
-          runs: [] as WorkflowRunItem[],
-          warning: `${repoFullName}: リポジトリ名が不正です`,
-          incompleteCoverage: true,
-        };
-      }
-      return fetchRepositoryWorkflowRuns(trimmedPat, owner, name, perRepoLimit);
-    })
-  );
-
-  const allRuns = results.flatMap((r) => r.runs);
-  const warnings = results.map((r) => r.warning).filter(Boolean) as string[];
-  if (skippedCount > 0) {
-    warnings.push(
-      `API レート制限保護のため、先頭 ${MAX_WORKFLOW_RUN_REPOS} リポジトリのみ Actions 実行履歴を取得しています（残り ${skippedCount} 件をスキップ）`
-    );
-  }
-
-  const incompleteCoverage =
-    skippedCount > 0 ||
-    warnings.length > 0 ||
-    results.some((r) => Boolean(r.incompleteCoverage));
-
-  // ソート順: 実行中・待機中 (status !== 'completed') を最優先し、次に更新日時の新しい順
-  allRuns.sort((a, b) => {
-    const aActive = a.status !== 'completed' ? 1 : 0;
-    const bActive = b.status !== 'completed' ? 1 : 0;
-    if (aActive !== bActive) {
-      return bActive - aActive;
-    }
-    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-  });
-
-  return {
-    runs: allRuns,
-    warning: warnings.length > 0 ? warnings.join('\n') : undefined,
-    incompleteCoverage,
-  };
-}
 
 const HOT_OWNED_REPO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7日
 const RECENT_OWNED_REPO_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // 30日
 const RECENT_FORK_REPO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7日
 const MIN_INCLUDED_OWNED_NON_FORK_REPOS = 5;
 
-/**
- * キャッシュ内に実行中または失敗状態のワークフローが存在するかどうかを判定する
- */
-function hasActiveOrFailedCachedRuns(repoFullName: string): boolean {
-  const prefix = `${repoFullName.toLowerCase()}::`;
-  for (const [key, entry] of workflowRunsCache.entries()) {
-    if (key.toLowerCase().startsWith(prefix)) {
-      if (
-        entry.runs.some(
-          (r) =>
-            r.pullRequestState !== 'closed' &&
-            (r.status !== 'completed' || isFailedWorkflowConclusion(r.conclusion))
-        )
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
 
 /**
  * 自動取得された自分のリポジトリ群と指定された外部リポジトリ一覧から、
@@ -1702,7 +1074,7 @@ function hasActiveOrFailedCachedRuns(repoFullName: string): boolean {
 export function selectActiveRepositoriesForPolling(
   ownedProjects: RepositoryDashboardData[],
   configuredRepos: string[],
-  maxAutoTotal = MAX_WORKFLOW_RUN_REPOS,
+  maxAutoTotal = MAX_AUTO_POLLED_REPOS,
   nowMs = Date.now()
 ): string[] {
   const seen = new Set<string>();
@@ -1727,32 +1099,14 @@ export function selectActiveRepositoriesForPolling(
   for (const repo of configuredRepos) {
     addRepo(repo);
   }
-
-  // 2. 前回取得時点で実行中または失敗中の Actions がある自分のリポジトリを優先追加（解消検知のため）
-  for (const repo of ownedProjects) {
-    if (result.length >= maxAutoTotal) break;
-    if (hasActiveOrFailedCachedRuns(repo.fullName)) {
-      addRepo(repo.fullName);
-    }
-  }
-
-  // 3. 直近 7 日以内に Push された開発中の自分のリポジトリ（非フォーク）を優先追加
+  // 2. 直近 7 日以内に Push された開発中の自分のリポジトリ（非フォーク）を優先追加
   for (const repo of ownedProjects) {
     if (result.length >= maxAutoTotal) break;
     if (!repo.isFork && getRepoAgeMs(repo) <= HOT_OWNED_REPO_WINDOW_MS) {
       addRepo(repo.fullName);
     }
   }
-
-  // 4. Open PR が存在する自分のリポジトリを追加
-  for (const repo of ownedProjects) {
-    if (result.length >= maxAutoTotal) break;
-    if (repo.pullRequests.length > 0) {
-      addRepo(repo.fullName);
-    }
-  }
-
-  // 5. 直近 30 日以内にアクティブな自分のリポジトリ（非フォーク最低上位5件保証、および直近7日以内のフォーク）を追加
+  // 3. 直近 30 日以内にアクティブな自分のリポジトリ（非フォーク最低上位5件保証、および直近7日以内のフォーク）を追加
   let includedNonForkCount = ownedProjects.filter(
     (r) => !r.isFork && seen.has(r.fullName.toLowerCase())
   ).length;
@@ -1775,7 +1129,3 @@ export function selectActiveRepositoriesForPolling(
 
   return result;
 }
-
-
-
-

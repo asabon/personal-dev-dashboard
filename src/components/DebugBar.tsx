@@ -3,7 +3,6 @@ import { Bug, ChevronDown, ChevronUp, SlidersHorizontal, ArrowLeft } from 'lucid
 import type { DashboardFeatureDefinition } from '../features/types';
 import {
   OVERALL_DEBUG_PRESETS,
-  REPOSITORIES_DEBUG_SCENARIOS,
   RATE_LIMIT_DEBUG_SCENARIOS,
   type OverallDebugPreset,
 } from '../data/coreDebugScenarios';
@@ -12,11 +11,9 @@ export interface DebugBarProps {
   features: DashboardFeatureDefinition[];
   selectedPresetId: string | null;
   featureScenarioSelections: Record<string, string>;
-  repositoriesScenarioId: string;
   rateLimitScenarioId: string;
   onSelectPreset: (preset: OverallDebugPreset) => void;
   onSelectFeatureScenario: (featureId: string, scenarioId: string) => void;
-  onSelectRepositoriesScenario: (scenarioId: string) => void;
   onSelectRateLimitScenario: (scenarioId: string) => void;
 }
 
@@ -124,11 +121,9 @@ export const DebugBar: React.FC<DebugBarProps> = ({
   features,
   selectedPresetId,
   featureScenarioSelections,
-  repositoriesScenarioId,
   rateLimitScenarioId,
   onSelectPreset,
   onSelectFeatureScenario,
-  onSelectRepositoriesScenario,
   onSelectRateLimitScenario,
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
@@ -194,8 +189,8 @@ export const DebugBar: React.FC<DebugBarProps> = ({
 
         {/* 展開時: 各カードごとの個別シミュレーションセレクタ (2段階連動ドロップダウン) */}
         {isExpanded && (
-          <div className="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 text-xs">
-            {/* Dynamic Feature Modules (Actions Usage, Runners, Workflow Runs, etc.) */}
+          <div className="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {/* Dynamic Feature Modules (Actions Usage, Self-hosted Runners, etc.) */}
             {features.map((feature) => {
               if (!feature.debugScenarios || feature.debugScenarios.length === 0) return null;
               const currentScenarioId = featureScenarioSelections[feature.id] || 'normal';
@@ -205,8 +200,6 @@ export const DebugBar: React.FC<DebugBarProps> = ({
                   ? '⚡ Actions Usage'
                   : feature.id === 'selfHostedRunners'
                   ? '🖥️ Self-hosted Runners'
-                  : feature.id === 'workflowRuns'
-                  ? '🔄 Actions Status'
                   : `🧩 ${feature.id}`;
 
               return (
@@ -220,15 +213,6 @@ export const DebugBar: React.FC<DebugBarProps> = ({
                 />
               );
             })}
-
-            {/* Repositories (PR / CI) */}
-            <TwoTierScenarioSelect
-              label="📦 Repositories (PR / CI)"
-              selectIdPrefix="debug-select-repos"
-              scenarios={REPOSITORIES_DEBUG_SCENARIOS}
-              currentScenarioId={repositoriesScenarioId}
-              onSelectScenario={onSelectRepositoriesScenario}
-            />
 
             {/* Rate Limit */}
             <TwoTierScenarioSelect
