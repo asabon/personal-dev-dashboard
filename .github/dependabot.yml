@@ -5,8 +5,6 @@ updates:
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 2
-    reviewers:
-      - "asabon"
     groups:
       npm-minor-and-patch:
         update-types:
@@ -22,8 +20,6 @@ updates:
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 1
-    reviewers:
-      - "asabon"
     groups:
       github-actions:
         patterns:
