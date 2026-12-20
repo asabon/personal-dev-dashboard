@@ -89,8 +89,12 @@ export async function loadActionsUsage(
 
 export function getActionsUsageErrors(data: unknown): string[] {
   const usageData = data as ActionsUsageFeatureData | null;
-  if (!usageData?.userError) return [];
-  return [usageData.userError];
+  if (!usageData) return [];
+  const errors = [
+    usageData.userError,
+    ...Object.values(usageData.usageMap).map((item) => item.error),
+  ];
+  return Array.from(new Set(errors.filter((error): error is string => Boolean(error))));
 }
 
 export function getActionsUsageAlerts(data: unknown): FeatureAlert[] {

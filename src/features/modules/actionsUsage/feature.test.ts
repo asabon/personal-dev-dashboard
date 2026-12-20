@@ -64,7 +64,7 @@ describe('Actions usage feature alerts', () => {
     expect(getActionsUsageAlerts(makeData(84))).toEqual([]);
   });
 
-  it('userError がある場合は getActionsUsageErrors がそのエラーを返し、正常時は空配列を返すこと', () => {
+  it('userError および usageMap 内の Org エラーがある場合、getActionsUsageErrors が重複排除して返すこと', () => {
     expect(getActionsUsageErrors(makeData(20))).toEqual([]);
     expect(
       getActionsUsageErrors({
@@ -72,6 +72,25 @@ describe('Actions usage feature alerts', () => {
         userError: 'Actions 使用量の取得に失敗しました',
       })
     ).toEqual(['Actions 使用量の取得に失敗しました']);
+    expect(
+      getActionsUsageErrors({
+        ...makeData(20),
+        usageMap: {
+          ...makeData(20).usageMap,
+          acme: { usage: null, error: 'Organization の使用量取得に失敗しました' },
+        },
+      })
+    ).toEqual(['Organization の使用量取得に失敗しました']);
+    expect(
+      getActionsUsageErrors({
+        ...makeData(20),
+        userError: '共通エラー',
+        usageMap: {
+          octocat: { usage: null, error: '共通エラー' },
+          acme: { usage: null, error: 'Org エラー' },
+        },
+      })
+    ).toEqual(['共通エラー', 'Org エラー']);
     expect(getActionsUsageErrors(null)).toEqual([]);
   });
 
