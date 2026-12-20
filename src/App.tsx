@@ -45,7 +45,7 @@ export function App() {
     return loadSettings();
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [hasFetchedRepos, setHasFetchedRepos] = useState(false);
+  const [hasFetchedRepos, setHasFetchedRepos] = useState(isMockMode);
 
   // 表示モード（簡易 / 詳細）。デフォルトはスマホ・タブレット幅なら compact、PCなら expanded
   const [viewMode, setViewMode] = useState<'compact' | 'expanded'>(() => {
@@ -318,18 +318,34 @@ export function App() {
       }
 
       const successfulExternalProjects = externalProjects.filter((p) => !p.error);
-      const mergedProjects: RepositoryDashboardData[] = [
-        ...ownedProjects,
-        ...successfulExternalProjects,
-      ];
+      const mergedProjectsMap = new Map<string, RepositoryDashboardData>();
+      for (const proj of [...ownedProjects, ...successfulExternalProjects]) {
+        const key = proj.fullName.toLowerCase();
+        if (!mergedProjectsMap.has(key)) {
+          mergedProjectsMap.set(key, proj);
+        }
+      }
+      const mergedProjects = Array.from(mergedProjectsMap.values());
 
-      const successfulConfiguredRepos = settings.repositories.filter((repoFullName) => {
-        const key = repoFullName.trim().toLowerCase();
-        return (
-          ownedMap.has(key) ||
-          successfulExternalProjects.some((p) => p.fullName.toLowerCase() === key)
-        );
-      });
+      // リネーム後も正規 fullName で Runner ポーリングできるよう、成功した取得結果の正規名を使用する
+      const successfulConfiguredRepoSet = new Set<string>();
+      const successfulConfiguredRepos: string[] = [];
+      const addSuccessfulConfiguredRepo = (fullName: string) => {
+        const key = fullName.trim().toLowerCase();
+        if (!key || successfulConfiguredRepoSet.has(key)) return;
+        successfulConfiguredRepoSet.add(key);
+        successfulConfiguredRepos.push(fullName.trim());
+      };
+
+      for (const repoFullName of settings.repositories) {
+        const ownedMatch = ownedMap.get(repoFullName.trim().toLowerCase());
+        if (ownedMatch) {
+          addSuccessfulConfiguredRepo(ownedMatch.fullName);
+        }
+      }
+      for (const proj of successfulExternalProjects) {
+        addSuccessfulConfiguredRepo(proj.fullName);
+      }
 
       const combinedRepoError =
         repoFetchErrors.length > 0
@@ -571,14 +587,36 @@ export function App() {
         )}
 
         {/* Dashboard Status Highlights */}
-        <DashboardSummaryBar
-          systemError={state.error}
-          featureAlerts={dashboardFeatures.flatMap((feature) => {
-            if (!isFeatureEnabled(feature, settings.features)) return [];
-            const data = featureStates[feature.id]?.data;
-            return data == null ? [] : (feature.getAlerts?.(data) ?? []);
-          })}
-        />
+        {(() => {
+          const enabledDashboardFeatures = dashboardFeatures.filter((feature) =>
+            isFeatureEnabled(feature, settings.features)
+          );
+          const featureErrors = enabledDashboardFeatures
+            .map((feature) => featureStates[feature.id]?.error)
+            .filter((err): err is string => Boolean(err));
+          const isSummaryPending =
+            !isMockMode &&
+            (!hasFetchedRepos ||
+              enabledDashboardFeatures.some((feature) => {
+                const featureState = featureStates[feature.id];
+                return Boolean(
+                  featureState?.isLoading ||
+                    (!featureState?.error && featureState?.data == null)
+                );
+              }));
+
+          return (
+            <DashboardSummaryBar
+              systemError={state.error}
+              featureErrors={featureErrors}
+              isPending={isSummaryPending}
+              featureAlerts={enabledDashboardFeatures.flatMap((feature) => {
+                const data = featureStates[feature.id]?.data;
+                return data == null ? [] : (feature.getAlerts?.(data) ?? []);
+              })}
+            />
+          );
+        })()}
 
         {/* GitHub Section (Pattern B: セクション見出し + カード群) */}
         <section aria-label="GitHub" className="space-y-4 sm:space-y-6">

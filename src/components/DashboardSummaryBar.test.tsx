@@ -58,4 +58,18 @@ describe('DashboardSummaryBar', () => {
     expect(screen.queryByText('異常なし')).toBeNull();
     expect(screen.getByText('リポジトリ取得エラー')).toBeInTheDocument();
   });
+
+  it('renders pending status without showing "異常なし" while initial data is loading', () => {
+    render(<DashboardSummaryBar isPending={true} />);
+
+    expect(screen.queryByText('異常なし')).toBeNull();
+    expect(screen.getByText('データ取得中...')).toBeInTheDocument();
+  });
+
+  it('renders feature error badge without showing "異常なし" when featureErrors is non-empty', () => {
+    render(<DashboardSummaryBar featureErrors={['Actions 使用量の取得に失敗']} />);
+
+    expect(screen.queryByText('異常なし')).toBeNull();
+    expect(screen.getByText('データ取得エラー: 1件')).toBeInTheDocument();
+  });
 });

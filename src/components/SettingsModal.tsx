@@ -54,9 +54,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
 
   const [pat, setPat] = useState(settings.pat);
-  const [repositories, setRepositories] = useState<string[]>(() =>
-    settings.repositories.filter((r) => !isOwnedByCurrentUser(r, settings.username))
-  );
+  const [repositories, setRepositories] = useState<string[]>(() => [
+    ...settings.repositories,
+  ]);
   const [newRepoInput, setNewRepoInput] = useState('');
   const [refreshInterval, setRefreshInterval] = useState(settings.refreshIntervalSec);
   const [features, setFeatures] = useState(settings.features);
@@ -92,16 +92,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setPat(settings.pat);
-      setRepositories(
-        settings.repositories.filter((r) => !isOwnedByCurrentUser(r, settings.username))
-      );
+      setRepositories([...settings.repositories]);
       setRefreshInterval(settings.refreshIntervalSec);
       setFeatures(settings.features);
       setMonitoredOrgs(settings.monitoredOrgs || []);
       setError(null);
       setSuccessMessage(null);
     }
-  }, [isOpen, settings, isOwnedByCurrentUser]);
+  }, [isOpen, settings]);
 
   // モーダルが開かれたとき、または PAT が有効な状態でリポジトリ候補一覧を読み込む
   useEffect(() => {

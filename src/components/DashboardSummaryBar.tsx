@@ -3,25 +3,34 @@ import {
   AlertCircle,
   CheckCircle2,
   ArrowDown,
+  Loader2,
 } from 'lucide-react';
 import type { FeatureAlert } from '../features/types';
 
 interface DashboardSummaryBarProps {
   featureAlerts?: FeatureAlert[];
   systemError?: string | null;
+  featureErrors?: string[];
+  isPending?: boolean;
 }
 
 /**
- * 画面上部に各機能の警告・異常アラートおよび取得エラー状態を一覧表示するサマリーバー
+ * 画面上部に各機能の警告・異常アラート、取得エラー、および初回読込状態を一覧表示するサマリーバー
  */
 export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
   featureAlerts = [],
   systemError = null,
+  featureErrors = [],
+  isPending = false,
 }) => {
   const hasSystemError = Boolean(systemError);
-  const hasIssues = hasSystemError || featureAlerts.some((alert) => alert.tone === 'danger');
+  const hasFeatureError = featureErrors.length > 0;
+  const hasIssues =
+    hasSystemError ||
+    hasFeatureError ||
+    featureAlerts.some((alert) => alert.tone === 'danger');
   const hasWarnings = featureAlerts.length > 0;
-  const isAllClear = !hasIssues && !hasWarnings;
+  const isAllClear = !isPending && !hasIssues && !hasWarnings;
 
   // スクロール用ヘルパー
   const scrollToElement = (id: string) => {
@@ -45,12 +54,12 @@ export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
         <span className="relative flex h-2 w-2">
           <span
             className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-              hasIssues ? 'bg-rose-400' : hasWarnings ? 'bg-amber-400' : 'bg-emerald-400'
+              hasIssues ? 'bg-rose-400' : isPending || hasWarnings ? 'bg-amber-400' : 'bg-emerald-400'
             }`}
           />
           <span
             className={`relative inline-flex rounded-full h-2 w-2 ${
-              hasIssues ? 'bg-rose-500' : hasWarnings ? 'bg-amber-500' : 'bg-emerald-500'
+              hasIssues ? 'bg-rose-500' : isPending || hasWarnings ? 'bg-amber-500' : 'bg-emerald-500'
             }`}
           />
         </span>
@@ -64,6 +73,13 @@ export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
         </div>
       )}
 
+      {isPending && !hasIssues && !hasWarnings && (
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium shrink-0">
+          <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin shrink-0" />
+          <span>データ取得中...</span>
+        </div>
+      )}
+
       {hasSystemError && (
         <div
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
@@ -71,6 +87,16 @@ export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
         >
           <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
           <span>リポジトリ取得エラー</span>
+        </div>
+      )}
+
+      {hasFeatureError && (
+        <div
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
+          title={featureErrors.join('\n')}
+        >
+          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span>データ取得エラー: {featureErrors.length}件</span>
         </div>
       )}
 

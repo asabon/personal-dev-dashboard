@@ -139,5 +139,36 @@ describe('SettingsModal', () => {
       );
     });
   });
+
+  it('保存済みの所有リポジトリピン留めは設定モーダルを再表示しても保持され、他設定の保存で消えないこと', async () => {
+    const pinnedSettings: AppSettings = {
+      ...baseSettings,
+      repositories: ['octocat/frontend-app', 'asabon/my-old-fork'],
+    };
+    const handleSave = vi.fn();
+
+    render(
+      <SettingsModal
+        isOpen={true}
+        settings={pinnedSettings}
+        onClose={vi.fn()}
+        onSave={handleSave}
+        onLogout={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('asabon/my-old-fork')).toBeInTheDocument();
+
+    const saveBtn = screen.getByRole('button', { name: '保存する' });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(handleSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repositories: ['octocat/frontend-app', 'asabon/my-old-fork'],
+        })
+      );
+    });
+  });
 });
 
