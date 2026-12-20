@@ -591,19 +591,30 @@ export function App() {
           const enabledDashboardFeatures = dashboardFeatures.filter((feature) =>
             isFeatureEnabled(feature, settings.features)
           );
-          const featureErrors = enabledDashboardFeatures
-            .map((feature) => featureStates[feature.id]?.error)
-            .filter((err): err is string => Boolean(err));
-          const isSummaryPending =
-            !isMockMode &&
-            (!hasFetchedRepos ||
-              enabledDashboardFeatures.some((feature) => {
+          const featureErrors = Array.from(
+            new Set(
+              enabledDashboardFeatures.flatMap((feature) => {
                 const featureState = featureStates[feature.id];
-                return Boolean(
-                  featureState?.isLoading ||
-                    (!featureState?.error && featureState?.data == null)
-                );
-              }));
+                const extractedErrors =
+                  featureState?.data == null ? [] : (feature.getErrors?.(featureState.data) ?? []);
+                return [
+                  ...(featureState?.error ? [featureState.error] : []),
+                  ...extractedErrors,
+                ];
+              })
+            )
+          );
+          const hasExplicitFeatureLoading = enabledDashboardFeatures.some((feature) =>
+            Boolean(featureStates[feature.id]?.isLoading)
+          );
+          const isSummaryPending =
+            hasExplicitFeatureLoading ||
+            (!isMockMode &&
+              (!hasFetchedRepos ||
+                enabledDashboardFeatures.some((feature) => {
+                  const featureState = featureStates[feature.id];
+                  return Boolean(!featureState?.error && featureState?.data == null);
+                })));
 
           return (
             <DashboardSummaryBar

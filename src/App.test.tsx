@@ -151,4 +151,23 @@ describe('App Debug Mode (?debug=true)', () => {
     // 残15% 警告が表示されること
     expect(screen.getByText(/Actions 残15%/)).toBeInTheDocument();
   });
+
+  it('個別セレクタで Actions Usage を「読込中 (Loading)」に切り替えるとサマリーにデータ取得中が表示されること', () => {
+    delete (window as any).location;
+    window.location = {
+      ...originalLocation,
+      search: '?debug=true',
+    } as any;
+
+    render(<App />);
+
+    const categorySelect = screen.getByLabelText(/Actions Usage の状態種別/i);
+    fireEvent.change(categorySelect, { target: { value: '異常・エラー' } });
+
+    const detailSelect = screen.getByLabelText(/Actions Usage の詳細状態/i);
+    fireEvent.change(detailSelect, { target: { value: 'loading' } });
+
+    expect(screen.queryByText('異常なし')).not.toBeInTheDocument();
+    expect(screen.getByText('データ取得中...')).toBeInTheDocument();
+  });
 });

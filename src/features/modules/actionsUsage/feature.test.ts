@@ -4,7 +4,7 @@ import {
   fetchOrgActionsUsage,
   fetchUserOrganizations,
 } from '../../../services/githubApi';
-import { getActionsUsageAlerts, loadActionsUsage } from './feature';
+import { getActionsUsageAlerts, getActionsUsageErrors, loadActionsUsage } from './feature';
 import type { ActionsUsageFeatureData } from './feature';
 import type { ActionsUsage } from '../../../types';
 import type { FeatureLoadContext } from '../../types';
@@ -62,6 +62,17 @@ describe('Actions usage feature alerts', () => {
 
   it('85% 未満では alert を返さないこと', () => {
     expect(getActionsUsageAlerts(makeData(84))).toEqual([]);
+  });
+
+  it('userError がある場合は getActionsUsageErrors がそのエラーを返し、正常時は空配列を返すこと', () => {
+    expect(getActionsUsageErrors(makeData(20))).toEqual([]);
+    expect(
+      getActionsUsageErrors({
+        ...makeData(20),
+        userError: 'Actions 使用量の取得に失敗しました',
+      })
+    ).toEqual(['Actions 使用量の取得に失敗しました']);
+    expect(getActionsUsageErrors(null)).toEqual([]);
   });
 
   it('個人と Org の使用量を取得し、検出した Org を次回更新で再利用すること', async () => {

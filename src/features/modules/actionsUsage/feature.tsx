@@ -87,6 +87,12 @@ export async function loadActionsUsage(
   return { accounts, usageMap, userError, discoveredOrgs };
 }
 
+export function getActionsUsageErrors(data: unknown): string[] {
+  const usageData = data as ActionsUsageFeatureData | null;
+  if (!usageData?.userError) return [];
+  return [usageData.userError];
+}
+
 export function getActionsUsageAlerts(data: unknown): FeatureAlert[] {
   const usageData = data as ActionsUsageFeatureData | null;
   if (!usageData) return [];
@@ -251,4 +257,5 @@ export const feature: DashboardFeatureDefinition = {
       state: { data: null, error: null, isLoading: true },
     },
   ],
+  getErrors: getActionsUsageErrors,
 };
