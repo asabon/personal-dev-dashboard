@@ -1,0 +1,3 @@
+# Default code owner for automatic review requests on external and bot PRs.
+# Do not enable "Require review from Code Owners" for this solo-maintained repo.
+* @asabon
