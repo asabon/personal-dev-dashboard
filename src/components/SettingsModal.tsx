@@ -54,9 +54,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
 
   const [pat, setPat] = useState(settings.pat);
-  const [repositories, setRepositories] = useState<string[]>(() =>
-    settings.repositories.filter((r) => !isOwnedByCurrentUser(r, settings.username))
-  );
+  const [repositories, setRepositories] = useState<string[]>(() => [
+    ...settings.repositories,
+  ]);
   const [newRepoInput, setNewRepoInput] = useState('');
   const [refreshInterval, setRefreshInterval] = useState(settings.refreshIntervalSec);
   const [features, setFeatures] = useState(settings.features);
@@ -92,16 +92,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setPat(settings.pat);
-      setRepositories(
-        settings.repositories.filter((r) => !isOwnedByCurrentUser(r, settings.username))
-      );
+      setRepositories([...settings.repositories]);
       setRefreshInterval(settings.refreshIntervalSec);
       setFeatures(settings.features);
       setMonitoredOrgs(settings.monitoredOrgs || []);
       setError(null);
       setSuccessMessage(null);
     }
-  }, [isOpen, settings, isOwnedByCurrentUser]);
+  }, [isOpen, settings]);
 
   // モーダルが開かれたとき、または PAT が有効な状態でリポジトリ候補一覧を読み込む
   useEffect(() => {
@@ -129,13 +127,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const parts = clean.split('/');
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
       setError('リポジトリ名は "owner/repo" の形式で入力してください。');
-      return;
-    }
-
-    if (isOwnedByCurrentUser(clean)) {
-      setError(
-        `自分のリポジトリ (${clean}) は自動的に監視対象に含まれるため、個別の登録は不要です。`
-      );
       return;
     }
 
@@ -192,14 +183,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         username = userInfo.username;
       }
 
-      const cleanedExternalRepos = repositories.filter(
-        (r) => !isOwnedByCurrentUser(r, username)
-      );
-
       const updated: AppSettings = {
         pat: pat.trim(),
         username,
-        repositories: cleanedExternalRepos,
+        repositories,
         refreshIntervalSec: refreshInterval,
         features,
         monitoredOrgs,
@@ -297,7 +284,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 監視対象リポジトリ
               </label>
               <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono text-[10px]">
-                外部リポジトリ: {repositories.length}件
+                手動登録: {repositories.length}件
               </span>
             </div>
 
@@ -306,18 +293,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <p className="font-semibold text-emerald-300">
-                  自分のリポジトリ（{settings.username ? `@${settings.username}` : 'ログインユーザー'} 所有）はすべて自動監視されます（登録不要）
+                  直近アクティブな所有リポジトリ（{settings.username ? `@${settings.username}` : 'ログインユーザー'}）は自動監視されます
                 </p>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  アーカイブ済みを除く所有リポジトリの Open PR を一括取得し、更新があったアクティブなリポジトリのみ Actions を差分チェックするため無駄なポーリングは発生しません。
+                  アーカイブ済みを除く所有リポジトリのメタデータを取得し、直近アクティブなリポジトリ（上限 20 件）の Self-hosted Runner を監視します。古い所有リポジトリやフォークを確実に監視したい場合は、下の入力欄から手動でピン留めできます。
                 </p>
               </div>
             </div>
 
-            {/* 外部リポジトリの手動追加フォーム（常時表示） */}
+            {/* リポジトリの手動追加フォーム（常時表示） */}
             <div className="space-y-2 pt-1">
               <label className="block text-[11px] font-medium text-slate-300">
-                監視したい外部リポジトリ（Organization や他オーナーのリポジトリ）を追加:
+                監視を固定したいリポジトリ（外部 / 古い所有リポジトリ・フォーク）を追加:
               </label>
               <form onSubmit={handleAddManualRepo} className="flex gap-2">
                 <input

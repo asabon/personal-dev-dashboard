@@ -4,7 +4,7 @@ import {
   fetchOrgActionsUsage,
   fetchUserOrganizations,
 } from '../../../services/githubApi';
-import { getActionsUsageAlerts, loadActionsUsage } from './feature';
+import { getActionsUsageAlerts, getActionsUsageErrors, loadActionsUsage } from './feature';
 import type { ActionsUsageFeatureData } from './feature';
 import type { ActionsUsage } from '../../../types';
 import type { FeatureLoadContext } from '../../types';
@@ -62,6 +62,36 @@ describe('Actions usage feature alerts', () => {
 
   it('85% 未満では alert を返さないこと', () => {
     expect(getActionsUsageAlerts(makeData(84))).toEqual([]);
+  });
+
+  it('userError および usageMap 内の Org エラーがある場合、getActionsUsageErrors が重複排除して返すこと', () => {
+    expect(getActionsUsageErrors(makeData(20))).toEqual([]);
+    expect(
+      getActionsUsageErrors({
+        ...makeData(20),
+        userError: 'Actions 使用量の取得に失敗しました',
+      })
+    ).toEqual(['Actions 使用量の取得に失敗しました']);
+    expect(
+      getActionsUsageErrors({
+        ...makeData(20),
+        usageMap: {
+          ...makeData(20).usageMap,
+          acme: { usage: null, error: 'Organization の使用量取得に失敗しました' },
+        },
+      })
+    ).toEqual(['Organization の使用量取得に失敗しました']);
+    expect(
+      getActionsUsageErrors({
+        ...makeData(20),
+        userError: '共通エラー',
+        usageMap: {
+          octocat: { usage: null, error: '共通エラー' },
+          acme: { usage: null, error: 'Org エラー' },
+        },
+      })
+    ).toEqual(['共通エラー', 'Org エラー']);
+    expect(getActionsUsageErrors(null)).toEqual([]);
   });
 
   it('個人と Org の使用量を取得し、検出した Org を次回更新で再利用すること', async () => {

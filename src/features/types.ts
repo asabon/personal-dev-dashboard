@@ -53,6 +53,7 @@ export interface DashboardFeatureDefinition {
   Card: ComponentType<FeatureCardProps>;
   loadData: (context: FeatureLoadContext) => Promise<unknown>;
   getAlerts?: (data: unknown) => FeatureAlert[];
+  getErrors?: (data: unknown) => string[];
   demoData?: unknown;
   debugScenarios?: FeatureDebugScenario[];
 }

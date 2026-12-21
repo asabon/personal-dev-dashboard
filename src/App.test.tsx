@@ -35,19 +35,14 @@ describe('App Demo Mode (?demo=true)', () => {
     // 通常のオンボーディングモーダル（「初期設定」「Personal Access Token を入力」）が表示されないこと
     expect(screen.queryByText('Personal Access Token を入力')).not.toBeInTheDocument();
 
-    // デモ用リポジトリが表示されること
-    expect(screen.getByText('asabon/personal-dev-dashboard')).toBeInTheDocument();
-    expect(screen.getByText('octocat/frontend-app')).toBeInTheDocument();
-
     // デモ用 Actions 使用量が個人・Orgの両方同時に表示されること
     expect(screen.getByText('demo-developer')).toBeInTheDocument();
     expect(screen.getByText('demo-org')).toBeInTheDocument();
     expect(screen.getByLabelText('全 2 アカウントが目安以下')).toHaveTextContent('2');
     expect(screen.getByText('Self-hosted Runners')).toBeInTheDocument();
-    expect(screen.getByText('Actions Status')).toBeInTheDocument();
-    expect(screen.getByText('Open PRs')).toBeInTheDocument();
-    // PR が 0 件の octocat/api-gateway は Open PRs の RepoCard としては表示されないこと
-    expect(screen.queryByText('octocat/api-gateway')).not.toBeInTheDocument();
+    // 削除された Actions Status / Open PRs は表示されないこと
+    expect(screen.queryByText('Actions Status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Open PRs')).not.toBeInTheDocument();
   });
 
   it('通常アクセス（demoパラメータなし & PAT未設定）の場合はオンボーディングモーダルが表示されること', () => {
@@ -155,5 +150,24 @@ describe('App Debug Mode (?debug=true)', () => {
 
     // 残15% 警告が表示されること
     expect(screen.getByText(/Actions 残15%/)).toBeInTheDocument();
+  });
+
+  it('個別セレクタで Actions Usage を「読込中 (Loading)」に切り替えるとサマリーにデータ取得中が表示されること', () => {
+    delete (window as any).location;
+    window.location = {
+      ...originalLocation,
+      search: '?debug=true',
+    } as any;
+
+    render(<App />);
+
+    const categorySelect = screen.getByLabelText(/Actions Usage の状態種別/i);
+    fireEvent.change(categorySelect, { target: { value: '異常・エラー' } });
+
+    const detailSelect = screen.getByLabelText(/Actions Usage の詳細状態/i);
+    fireEvent.change(detailSelect, { target: { value: 'loading' } });
+
+    expect(screen.queryByText('異常なし')).not.toBeInTheDocument();
+    expect(screen.getByText('データ取得中...')).toBeInTheDocument();
   });
 });

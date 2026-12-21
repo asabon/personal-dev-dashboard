@@ -1,53 +1,36 @@
 import React from 'react';
 import {
-  XCircle,
-  Loader2,
+  AlertCircle,
   CheckCircle2,
   ArrowDown,
+  Loader2,
 } from 'lucide-react';
-import type { RepositoryDashboardData } from '../types';
 import type { FeatureAlert } from '../features/types';
 
 interface DashboardSummaryBarProps {
-  projects: RepositoryDashboardData[];
   featureAlerts?: FeatureAlert[];
+  systemError?: string | null;
+  featureErrors?: string[];
+  isPending?: boolean;
 }
 
 /**
- * 画面上部に CI 失敗・実行中・リポジトリ取得エラー・各機能アラートを一覧表示するサマリーバー
+ * 画面上部に各機能の警告・異常アラート、取得エラー、および初回読込状態を一覧表示するサマリーバー
  */
 export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
-  projects,
   featureAlerts = [],
+  systemError = null,
+  featureErrors = [],
+  isPending = false,
 }) => {
-  // 1. CI 失敗 / 実行中 PR およびリポジトリ取得エラーの集計
-  let failedPrCount = 0;
-  let runningPrCount = 0;
-  let erroredRepoCount = 0;
-  let firstFailedRepo: string | null = null;
-  let firstRunningRepo: string | null = null;
-  let firstErroredRepo: string | null = null;
-
-  for (const project of projects) {
-    if (project.error) {
-      erroredRepoCount++;
-      if (!firstErroredRepo) firstErroredRepo = project.fullName;
-    }
-    for (const pr of project.pullRequests) {
-      if (pr.overallCiState === 'FAILURE') {
-        failedPrCount++;
-        if (!firstFailedRepo) firstFailedRepo = project.fullName;
-      } else if (pr.overallCiState === 'PENDING') {
-        runningPrCount++;
-        if (!firstRunningRepo) firstRunningRepo = project.fullName;
-      }
-    }
-  }
-
-  const hasFeatureIssues = featureAlerts.some((alert) => alert.tone === 'danger');
-  const hasFeatureWarnings = featureAlerts.length > 0;
-  const hasIssues = failedPrCount > 0 || erroredRepoCount > 0 || hasFeatureIssues;
-  const isAllClear = !hasIssues && runningPrCount === 0 && !hasFeatureWarnings;
+  const hasSystemError = Boolean(systemError);
+  const hasFeatureError = featureErrors.length > 0;
+  const hasIssues =
+    hasSystemError ||
+    hasFeatureError ||
+    featureAlerts.some((alert) => alert.tone === 'danger');
+  const hasWarnings = featureAlerts.length > 0;
+  const isAllClear = !isPending && !hasIssues && !hasWarnings;
 
   // スクロール用ヘルパー
   const scrollToElement = (id: string) => {
@@ -71,12 +54,12 @@ export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
         <span className="relative flex h-2 w-2">
           <span
             className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-              hasIssues ? 'bg-rose-400' : runningPrCount > 0 || hasFeatureWarnings ? 'bg-amber-400' : 'bg-emerald-400'
+              hasIssues ? 'bg-rose-400' : isPending || hasWarnings ? 'bg-amber-400' : 'bg-emerald-400'
             }`}
           />
           <span
             className={`relative inline-flex rounded-full h-2 w-2 ${
-              hasIssues ? 'bg-rose-500' : runningPrCount > 0 || hasFeatureWarnings ? 'bg-amber-500' : 'bg-emerald-500'
+              hasIssues ? 'bg-rose-500' : isPending || hasWarnings ? 'bg-amber-500' : 'bg-emerald-500'
             }`}
           />
         </span>
@@ -90,65 +73,50 @@ export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
         </div>
       )}
 
-      {/* 0. リポジトリ取得エラーアラート */}
-      {erroredRepoCount > 0 && (
-        <button
-          type="button"
-          onClick={() => firstErroredRepo && scrollToElement(`repo-${firstErroredRepo.replace('/', '-')}`)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition-all font-semibold active:scale-95 cursor-pointer shadow-sm shadow-rose-500/10"
-          title="取得エラーが発生しているリポジトリへ移動"
-        >
-          <XCircle className="w-3.5 h-3.5 text-rose-400" />
-          <span>PR 取得エラー: {erroredRepoCount}件</span>
-          <ArrowDown className="w-3 h-3 text-rose-400 opacity-70" />
-        </button>
+      {isPending && !hasIssues && !hasWarnings && (
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium shrink-0">
+          <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin shrink-0" />
+          <span>データ取得中...</span>
+        </div>
       )}
 
-      {/* 1. CI 失敗アラート */}
-      {failedPrCount > 0 && (
-          <button
-            type="button"
-            onClick={() => firstFailedRepo && scrollToElement(`repo-${firstFailedRepo.replace('/', '-')}`)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition-all font-semibold active:scale-95 cursor-pointer shadow-sm shadow-rose-500/10"
-            title="CI失敗が発生しているリポジトリへ移動"
-          >
-            <XCircle className="w-3.5 h-3.5 text-rose-400" />
-            <span>CI 失敗: {failedPrCount}件</span>
-            <ArrowDown className="w-3 h-3 text-rose-400 opacity-70" />
-          </button>
-        )}
+      {hasSystemError && (
+        <div
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
+          title={systemError ?? undefined}
+        >
+          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span>リポジトリ取得エラー</span>
+        </div>
+      )}
 
-        {/* 2. CI 実行中バッジ */}
-        {runningPrCount > 0 && (
-          <button
-            type="button"
-            onClick={() => firstRunningRepo && scrollToElement(`repo-${firstRunningRepo.replace('/', '-')}`)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 transition-all active:scale-95 cursor-pointer"
-            title="実行中PRへ移動"
-          >
-            <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
-            <span>CI 実行中: {runningPrCount}件</span>
-            <ArrowDown className="w-3 h-3 text-amber-400 opacity-70" />
-          </button>
-        )}
+      {hasFeatureError && (
+        <div
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
+          title={featureErrors.join('\n')}
+        >
+          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span>データ取得エラー: {featureErrors.length}件</span>
+        </div>
+      )}
 
-        {featureAlerts.map((alert) => (
-          <button
-            key={alert.id}
-            type="button"
-            onClick={() => scrollToElement(alert.targetId)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all active:scale-95 cursor-pointer ${
-              alert.tone === 'danger'
-                ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/30 font-semibold'
-                : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/20'
-            }`}
-            title={`${alert.label}へ移動`}
-          >
-            {alert.icon}
-            <span>{alert.label}</span>
-            <ArrowDown className={`w-3.5 h-3.5 opacity-70 ${alert.tone === 'danger' ? 'text-rose-400' : 'text-amber-400'}`} />
-          </button>
-        ))}
+      {featureAlerts.map((alert) => (
+        <button
+          key={alert.id}
+          type="button"
+          onClick={() => scrollToElement(alert.targetId)}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all active:scale-95 cursor-pointer ${
+            alert.tone === 'danger'
+              ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/30 font-semibold'
+              : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/20'
+          }`}
+          title={`${alert.label}へ移動`}
+        >
+          {alert.icon}
+          <span>{alert.label}</span>
+          <ArrowDown className={`w-3.5 h-3.5 opacity-70 ${alert.tone === 'danger' ? 'text-rose-400' : 'text-amber-400'}`} />
+        </button>
+      ))}
     </div>
   );
 };

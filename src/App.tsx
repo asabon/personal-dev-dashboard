@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, FolderGit2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { FolderGit2, AlertCircle, ShieldCheck } from 'lucide-react';
 import type {
   AppSettings,
   DashboardState,
@@ -8,7 +8,7 @@ import type {
 import { loadSettings, saveSettings, clearSettings, createDefaultSettings } from './services/storage';
 import {
   clearRepositoryVisibilityCache,
-  clearWorkflowRunsCache,
+  clearRepoRunnersCache,
   fetchRepositoryPRs,
   fetchViewerOwnedRepositoriesAndPRs,
   getLatestRateLimit,
@@ -16,7 +16,6 @@ import {
 } from './services/githubApi';
 import { Header } from './components/Header';
 import { DashboardSummaryBar } from './components/DashboardSummaryBar';
-import { RepositoriesCard } from './components/RepositoriesCard';
 import { SettingsModal } from './components/SettingsModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { dashboardFeatures, isFeatureEnabled } from './features/registry';
@@ -27,9 +26,7 @@ import {
 } from './data/mockData';
 import { DebugBar } from './components/DebugBar';
 import {
-  REPOSITORIES_DEBUG_SCENARIOS,
   RATE_LIMIT_DEBUG_SCENARIOS,
-  OVERALL_DEBUG_PRESETS,
   type OverallDebugPreset,
 } from './data/coreDebugScenarios';
 
@@ -48,6 +45,7 @@ export function App() {
     return loadSettings();
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [hasFetchedRepos, setHasFetchedRepos] = useState(isMockMode);
 
   // 表示モード（簡易 / 詳細）。デフォルトはスマホ・タブレット幅なら compact、PCなら expanded
   const [viewMode, setViewMode] = useState<'compact' | 'expanded'>(() => {
@@ -79,15 +77,14 @@ export function App() {
 
   const [state, setState] = useState<DashboardState>(() => {
     if (isDebugMode) {
-      const initialRepos = REPOSITORIES_DEBUG_SCENARIOS.find((s) => s.id === 'normal') ?? REPOSITORIES_DEBUG_SCENARIOS[0];
       const initialRateLimit = RATE_LIMIT_DEBUG_SCENARIOS.find((s) => s.id === 'healthy') ?? RATE_LIMIT_DEBUG_SCENARIOS[0];
       return {
-        isLoading: initialRepos.value.isLoading,
+        isLoading: false,
         isRefreshing: false,
         lastRefreshedAt: new Date(),
         rateLimit: initialRateLimit.value,
-        projects: initialRepos.value.projects,
-        error: initialRepos.value.error,
+        projects: DEMO_PROJECTS,
+        error: null,
       };
     }
     if (isDemoMode) {
@@ -153,21 +150,17 @@ export function App() {
     if (!isDebugMode) return {};
     return Object.fromEntries(dashboardFeatures.map((f) => [f.id, 'normal']));
   });
-  const [repositoriesScenarioId, setRepositoriesScenarioId] = useState<string>('normal');
   const [rateLimitScenarioId, setRateLimitScenarioId] = useState<string>('healthy');
 
   // デバッグモード: 全体プリセット選択ハンドラ
   const handleSelectPreset = useCallback((preset: OverallDebugPreset) => {
     setSelectedPresetId(preset.id);
-    setRepositoriesScenarioId(preset.scenarioIds.repositories);
     setRateLimitScenarioId(preset.scenarioIds.rateLimit);
 
-    const repoScenario = REPOSITORIES_DEBUG_SCENARIOS.find((s) => s.id === preset.scenarioIds.repositories);
     const rateLimitScenario = RATE_LIMIT_DEBUG_SCENARIOS.find((s) => s.id === preset.scenarioIds.rateLimit);
 
     setState((prev) => ({
       ...prev,
-      ...(repoScenario ? repoScenario.value : {}),
       rateLimit: rateLimitScenario ? rateLimitScenario.value : prev.rateLimit,
     }));
 
@@ -198,21 +191,6 @@ export function App() {
       setFeatureStates((prev) => ({
         ...prev,
         [featureId]: scenario.state,
-      }));
-    }
-  }, []);
-
-  // デバッグモード: 個別 Repositories シナリオ選択ハンドラ
-  const handleSelectRepositoriesScenario = useCallback((scenarioId: string) => {
-    setSelectedPresetId(null);
-    setRepositoriesScenarioId(scenarioId);
-    const scenario = REPOSITORIES_DEBUG_SCENARIOS.find((s) => s.id === scenarioId);
-    if (scenario) {
-      setState((prev) => ({
-        ...prev,
-        projects: scenario.value.projects,
-        isLoading: scenario.value.isLoading,
-        error: scenario.value.error,
       }));
     }
   }, []);
@@ -250,7 +228,7 @@ export function App() {
     const currentGeneration = ++refreshGenerationRef.current;
 
     if (!isSilent) {
-      clearWorkflowRunsCache();
+      clearRepoRunnersCache();
       clearRepositoryVisibilityCache();
       setState((prev) => ({ ...prev, isRefreshing: true }));
     }
@@ -283,9 +261,9 @@ export function App() {
         isLoading: prev.projects.length === 0,
       }));
 
-      // 1. 自分の全リポジトリ（非アーカイブ・最大100件）と Open PR / CI を 1 回の GraphQL で一括取得
+      // 1. 自分の全リポジトリ（非アーカイブ・最大100件）を 1 回の GraphQL で一括取得
       let ownedProjects: RepositoryDashboardData[] = [];
-      let ownedErrorProject: RepositoryDashboardData | null = null;
+      const repoFetchErrors: string[] = [];
       try {
         ownedProjects = await fetchViewerOwnedRepositoriesAndPRs(settings.pat);
       } catch (err: any) {
@@ -293,17 +271,10 @@ export function App() {
         ownedProjects = projectsRef.current.filter(
           (p) => p.owner.toLowerCase() === settings.username.toLowerCase()
         );
-        ownedErrorProject = {
-          owner: '',
-          name: settings.username,
-          fullName: settings.username,
-          isPrivate: false,
-          pullRequests: [],
-          error: errorMsg,
-        };
+        repoFetchErrors.push(errorMsg);
       }
 
-      // 2. 指定された外部リポジトリ（自分のリポジトリ一括取得に含まれないもの）の PR / CI を取得
+      // 2. 指定された外部リポジトリ（自分のリポジトリ一括取得に含まれないもの）のメタデータを取得
       const ownedMap = new Map(
         ownedProjects.map((p) => [p.fullName.toLowerCase(), p])
       );
@@ -320,7 +291,6 @@ export function App() {
               name: '',
               fullName: repoFullName,
               isPrivate: false,
-              pullRequests: [],
               error: 'リポジトリ名が不正です (owner/repo 形式である必要があります)',
             } as RepositoryDashboardData;
           }
@@ -335,27 +305,67 @@ export function App() {
               name,
               fullName: repoFullName,
               isPrivate: prevRepo?.isPrivate ?? false,
-              pullRequests: prevRepo?.pullRequests ?? [],
               error: err?.message || 'リポジトリ情報の取得に失敗しました',
             } as RepositoryDashboardData;
           }
         })
       );
 
-      const mergedProjects: RepositoryDashboardData[] = [
-        ...(ownedErrorProject ? [ownedErrorProject] : []),
-        ...ownedProjects,
-        ...externalProjects,
-      ];
+      for (const proj of externalProjects) {
+        if (proj.error) {
+          repoFetchErrors.push(`${proj.fullName}: ${proj.error}`);
+        }
+      }
+
+      const successfulExternalProjects = externalProjects.filter((p) => !p.error);
+      const mergedProjectsMap = new Map<string, RepositoryDashboardData>();
+      for (const proj of [...ownedProjects, ...successfulExternalProjects]) {
+        const key = proj.fullName.toLowerCase();
+        if (!mergedProjectsMap.has(key)) {
+          mergedProjectsMap.set(key, proj);
+        }
+      }
+      const mergedProjects = Array.from(mergedProjectsMap.values());
+
+      // リネーム後も正規 fullName で Runner ポーリングできるよう、成功した取得結果の正規名を使用する
+      const successfulConfiguredRepoSet = new Set<string>();
+      const successfulConfiguredRepos: string[] = [];
+      const addSuccessfulConfiguredRepo = (fullName: string) => {
+        const key = fullName.trim().toLowerCase();
+        if (!key || successfulConfiguredRepoSet.has(key)) return;
+        successfulConfiguredRepoSet.add(key);
+        successfulConfiguredRepos.push(fullName.trim());
+      };
+
+      for (const repoFullName of settings.repositories) {
+        const ownedMatch = ownedMap.get(repoFullName.trim().toLowerCase());
+        if (ownedMatch) {
+          addSuccessfulConfiguredRepo(ownedMatch.fullName);
+        }
+      }
+      for (const proj of successfulExternalProjects) {
+        addSuccessfulConfiguredRepo(proj.fullName);
+      }
+
+      const combinedRepoError =
+        repoFetchErrors.length > 0
+          ? `リポジトリ情報の取得で一部エラーが発生しました: ${repoFetchErrors.join(' / ')}`
+          : null;
 
       if (refreshGenerationRef.current !== currentGeneration) return;
-      setState((prev) => ({ ...prev, projects: mergedProjects, isLoading: false }));
+      setHasFetchedRepos(true);
+      setState((prev) => ({
+        ...prev,
+        projects: mergedProjects,
+        isLoading: false,
+        error: combinedRepoError,
+      }));
 
-      // 3. アクティブな自分のリポジトリ＋指定された外部リポジトリを対象に各 Feature を並列取得
-      //    （直前の GraphQL 取得で pushedAt/updatedAt が記録済みのため、変化がないリポジトリの REST ポーリングは自動スキップされる）
+      // 3. アクティブな自分のリポジトリ＋メタデータ取得に成功した手動登録リポジトリを対象に各 Feature を並列取得
+      //    （直前の GraphQL 取得で pushedAt/updatedAt が記録済みのため、変化がないランナー0台リポジトリの REST ポーリングは自動スキップされる）
       const activePollingRepos = selectActiveRepositoriesForPolling(
         ownedProjects,
-        settings.repositories
+        successfulConfiguredRepos
       );
 
       await Promise.all(
@@ -398,7 +408,7 @@ export function App() {
         rateLimit: getLatestRateLimit(),
         lastRefreshedAt: new Date(),
         isRefreshing: false,
-        error: null,
+        error: combinedRepoError,
       }));
     } catch (err: any) {
       if (refreshGenerationRef.current !== currentGeneration) return;
@@ -493,12 +503,13 @@ export function App() {
     if (window.confirm('ダッシュボードの設定とトークンを消去して初期化しますか？')) {
       refreshGenerationRef.current += 1;
       clearSettings();
-      clearWorkflowRunsCache();
+      clearRepoRunnersCache();
       clearRepositoryVisibilityCache();
       setSettings({
         ...createDefaultSettings(),
       });
       setFeatureStates({});
+      setHasFetchedRepos(false);
       setState({
         isLoading: false,
         isRefreshing: false,
@@ -511,9 +522,11 @@ export function App() {
     }
   };
 
-  const effectiveMonitoredRepos =
-    state.projects.length > 0
-      ? state.projects.map((p) => p.fullName)
+  const validProjects = state.projects.filter((p) => !p.error && Boolean(p.owner));
+  const effectiveMonitoredRepos = hasFetchedRepos
+    ? validProjects.map((p) => p.fullName)
+    : validProjects.length > 0
+      ? validProjects.map((p) => p.fullName)
       : settings.repositories;
 
   return (
@@ -536,11 +549,9 @@ export function App() {
           features={dashboardFeatures}
           selectedPresetId={selectedPresetId}
           featureScenarioSelections={featureScenarioSelections}
-          repositoriesScenarioId={repositoriesScenarioId}
           rateLimitScenarioId={rateLimitScenarioId}
           onSelectPreset={handleSelectPreset}
           onSelectFeatureScenario={handleSelectFeatureScenario}
-          onSelectRepositoriesScenario={handleSelectRepositoriesScenario}
           onSelectRateLimitScenario={handleSelectRateLimitScenario}
         />
       )}
@@ -576,14 +587,47 @@ export function App() {
         )}
 
         {/* Dashboard Status Highlights */}
-        <DashboardSummaryBar
-          projects={state.projects}
-          featureAlerts={dashboardFeatures.flatMap((feature) => {
-            if (!isFeatureEnabled(feature, settings.features)) return [];
-            const data = featureStates[feature.id]?.data;
-            return data == null ? [] : (feature.getAlerts?.(data) ?? []);
-          })}
-        />
+        {(() => {
+          const enabledDashboardFeatures = dashboardFeatures.filter((feature) =>
+            isFeatureEnabled(feature, settings.features)
+          );
+          const featureErrors = Array.from(
+            new Set(
+              enabledDashboardFeatures.flatMap((feature) => {
+                const featureState = featureStates[feature.id];
+                const extractedErrors =
+                  featureState?.data == null ? [] : (feature.getErrors?.(featureState.data) ?? []);
+                return [
+                  ...(featureState?.error ? [featureState.error] : []),
+                  ...extractedErrors,
+                ];
+              })
+            )
+          );
+          const hasExplicitFeatureLoading = enabledDashboardFeatures.some((feature) =>
+            Boolean(featureStates[feature.id]?.isLoading)
+          );
+          const isSummaryPending =
+            hasExplicitFeatureLoading ||
+            (!isMockMode &&
+              (!hasFetchedRepos ||
+                enabledDashboardFeatures.some((feature) => {
+                  const featureState = featureStates[feature.id];
+                  return Boolean(!featureState?.error && featureState?.data == null);
+                })));
+
+          return (
+            <DashboardSummaryBar
+              systemError={state.error}
+              featureErrors={featureErrors}
+              isPending={isSummaryPending}
+              featureAlerts={enabledDashboardFeatures.flatMap((feature) => {
+                const data = featureStates[feature.id]?.data;
+                return data == null ? [] : (feature.getAlerts?.(data) ?? []);
+              })}
+            />
+          );
+        })()}
 
         {/* GitHub Section (Pattern B: セクション見出し + カード群) */}
         <section aria-label="GitHub" className="space-y-4 sm:space-y-6">
@@ -631,15 +675,6 @@ export function App() {
               />
             );
           })}
-
-          {/* Open PRs Section */}
-          <RepositoriesCard
-            repositories={effectiveMonitoredRepos}
-            projects={state.projects}
-            isLoading={state.isLoading}
-            isCompact={viewMode === 'compact'}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
         </section>
       </main>
 
