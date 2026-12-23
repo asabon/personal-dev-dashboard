@@ -4,6 +4,27 @@ Personal Dev Dashboard のリリースごとの変更履歴です。
 
 ---
 
+## [v1.9.0] - 2026-12-24
+
+### ⚠️ 破壊的変更・リファクタリング / Breaking Changes & Refactoring
+
+- **`Actions Status` と `Open PRs` 機能を削除し、`Actions Usage` / `Self-hosted Runners` に特化** (#84)
+  - 監視対象を「GitHub Actions 使用状況」と「Self-hosted Runner 稼働状況」に絞り込み、不要となった `Actions Status` カード・`Open PRs` カードおよび関連する API 取得処理・モックデータ・デバッグシナリオ・型定義・テストを大幅に削除しました（約 4,600 行削除、純減 約 4,200 行）。
+  - 状況サマリーバー (`DashboardSummaryBar`) およびデバッグバー (`DebugBar`) も残る 2 機能に合わせて整理しました。
+  - 設定画面 (`SettingsModal`) での所有リポジトリ自動監視の説明を更新し、直近アクティブな所有リポジトリ（上限 20 件）の Self-hosted Runner を自動監視しつつ、古い所有リポジトリ・フォーク・外部リポジトリを手動でピン留めできる仕様に調整しました。
+  - `README.md` の概要・特徴・機能説明を新構成に合わせて更新しました。
+
+### 📖 ドキュメント・開発基盤 / Documentation & Developer Experience
+
+- **Dependabot 設定と `CODEOWNERS` の追加** (#86)
+  - `.github/dependabot.yml` および `.github/CODEOWNERS` を追加し、npm / GitHub Actions 依存関係の自動更新とレビュー体制を整備しました。
+- **依存関係の更新** (#87, #88, #92)
+  - GitHub Actions グループ（5 件）、npm minor/patch グループ（11 件）、および `undici`（7.29.1 → 7.30.5）を更新しました。
+- **`.flow` ディレクトリの Git 追跡除外** (#82)
+  - `.flow` ディレクトリを `.gitignore` に追加し、Git 追跡から除外しました。
+
+---
+
 ## [v1.8.2] - 2026-12-08
 
 ### 🐛 バグ修正・改善 / Bug Fixes & Improvements
