@@ -171,3 +171,66 @@ describe('App Debug Mode (?debug=true)', () => {
     expect(screen.getByText('データ取得中...')).toBeInTheDocument();
   });
 });
+
+describe('App Auth Error (401)', () => {
+  const originalLocation = window.location;
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(window, 'location', {
+      value: originalLocation,
+      writable: true,
+    });
+    vi.restoreAllMocks();
+  });
+
+  it('所有リポジトリ取得が 401 の場合、外部リポジトリや Feature への後続リクエストを抑止し分かりやすいメッセージを表示すること', async () => {
+    delete (window as any).location;
+    window.location = {
+      ...originalLocation,
+      search: '',
+    } as any;
+
+    localStorage.setItem(
+      'personal_dev_dashboard_settings',
+      JSON.stringify({
+        pat: 'ghp_EXPIRED_TOKEN',
+        username: 'asabon',
+        repositories: ['asabon-lab/TenDrop', 'asabon-lab/IntervalTimer'],
+        refreshIntervalSec: 0,
+        monitoredOrgs: [],
+        features: {
+          'actions-usage': { enabled: true, options: {} },
+          'self-hosted-runners': { enabled: true, options: {} },
+        },
+      })
+    );
+
+    const fetchMock = vi.fn(async () => new Response('', { status: 401 }));
+    globalThis.fetch = fetchMock;
+
+    render(<App />);
+
+    const authButton = await screen.findByRole('button', {
+      name: 'PAT が無効・期限切れ（設定を開く）',
+    });
+    expect(authButton).toBeInTheDocument();
+    expect(screen.queryByText(/データ取得エラー:/)).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(
+        'トークンが無効または有効期限切れです。設定（⚙️）から PAT を更新してください。'
+      ).length
+    ).toBeGreaterThan(0);
+    // 外部リポジトリ 2 件や Feature API へは追加リクエストを送らず、初回 GraphQL の 1 回のみ
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // バッジをクリックすると設定モーダルが開く
+    fireEvent.click(authButton);
+    expect(screen.getByText('ダッシュボード設定')).toBeInTheDocument();
+  });
+});

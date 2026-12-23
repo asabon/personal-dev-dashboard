@@ -33,6 +33,18 @@ function updateRateLimitFromHeaders(headers: Headers): void {
 }
 
 /**
+ * GitHub API の認証エラー (HTTP 401: トークン無効・有効期限切れ) を表すエラークラス
+ */
+export class GitHubAuthError extends Error {
+  constructor(
+    message = 'トークンが無効または有効期限切れです。設定（⚙️）から PAT を更新してください。'
+  ) {
+    super(message);
+    this.name = 'GitHubAuthError';
+  }
+}
+
+/**
  * トークンの妥当性を検証し、ユーザー名を取得する
  */
 export async function validateToken(pat: string): Promise<{ username: string; avatarUrl: string }> {
@@ -599,6 +611,9 @@ export async function fetchViewerOwnedRepositoriesAndPRs(
   updateRateLimitFromHeaders(res.headers);
 
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new GitHubAuthError();
+    }
     throw new Error(`GraphQL API エラー (${res.status}): ${res.statusText}`);
   }
 
@@ -665,6 +680,9 @@ export async function fetchRepositoryPRs(
   updateRateLimitFromHeaders(res.headers);
 
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new GitHubAuthError();
+    }
     throw new Error(`GraphQL API エラー (${res.status}): ${res.statusText}`);
   }
 

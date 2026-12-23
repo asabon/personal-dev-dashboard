@@ -72,4 +72,21 @@ describe('DashboardSummaryBar', () => {
     expect(screen.queryByText('異常なし')).toBeNull();
     expect(screen.getByText('データ取得エラー: 1件')).toBeInTheDocument();
   });
+
+  it('renders clickable PAT error badge when isAuthError is true and onOpenSettings is provided', () => {
+    const onOpenSettings = vi.fn();
+    render(
+      <DashboardSummaryBar
+        systemError="トークンが無効または有効期限切れです。設定（⚙️）から PAT を更新してください。"
+        isAuthError={true}
+        onOpenSettings={onOpenSettings}
+      />
+    );
+
+    expect(screen.queryByText('異常なし')).toBeNull();
+    expect(screen.queryByText('リポジトリ取得エラー')).toBeNull();
+    const button = screen.getByRole('button', { name: 'PAT が無効・期限切れ（設定を開く）' });
+    fireEvent.click(button);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
 });
