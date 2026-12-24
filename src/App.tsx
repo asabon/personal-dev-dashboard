@@ -372,13 +372,14 @@ export function App() {
       setIsAuthError(detectedAuthError);
 
       // 認証エラー時は後続の Feature API リクエストも 401 で失敗するためスキップする
+      // グローバルな PAT エラーを各カードへ重複表示しないよう error は null にし、isLoading のみ解除する
       if (detectedAuthError) {
         setFeatureStates((previous) => {
           const next = { ...previous };
           for (const feature of enabledFeatures) {
             next[feature.id] = {
               data: previous[feature.id]?.data ?? null,
-              error: combinedRepoError,
+              error: null,
               isLoading: false,
             };
           }
@@ -650,13 +651,14 @@ export function App() {
             Boolean(featureStates[feature.id]?.isLoading)
           );
           const isSummaryPending =
-            hasExplicitFeatureLoading ||
-            (!isMockMode &&
-              (!hasFetchedRepos ||
-                enabledDashboardFeatures.some((feature) => {
-                  const featureState = featureStates[feature.id];
-                  return Boolean(!featureState?.error && featureState?.data == null);
-                })));
+            !isAuthError &&
+            (hasExplicitFeatureLoading ||
+              (!isMockMode &&
+                (!hasFetchedRepos ||
+                  enabledDashboardFeatures.some((feature) => {
+                    const featureState = featureStates[feature.id];
+                    return Boolean(!featureState?.error && featureState?.data == null);
+                  }))));
 
           return (
             <DashboardSummaryBar
@@ -665,10 +667,14 @@ export function App() {
               onOpenSettings={() => setIsSettingsOpen(true)}
               featureErrors={isAuthError ? [] : featureErrors}
               isPending={isSummaryPending}
-              featureAlerts={enabledDashboardFeatures.flatMap((feature) => {
-                const data = featureStates[feature.id]?.data;
-                return data == null ? [] : (feature.getAlerts?.(data) ?? []);
-              })}
+              featureAlerts={
+                isAuthError
+                  ? []
+                  : enabledDashboardFeatures.flatMap((feature) => {
+                      const data = featureStates[feature.id]?.data;
+                      return data == null ? [] : (feature.getAlerts?.(data) ?? []);
+                    })
+              }
             />
           );
         })()}

@@ -221,11 +221,13 @@ describe('App Auth Error (401)', () => {
     });
     expect(authButton).toBeInTheDocument();
     expect(screen.queryByText(/データ取得エラー:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('データ取得中...')).not.toBeInTheDocument();
+    // グローバルバナーにのみ 1 回表示され、各 Feature カードには重複表示されないこと
     expect(
       screen.getAllByText(
         'トークンが無効または有効期限切れです。設定（⚙️）から PAT を更新してください。'
-      ).length
-    ).toBeGreaterThan(0);
+      )
+    ).toHaveLength(1);
     // 外部リポジトリ 2 件や Feature API へは追加リクエストを送らず、初回 GraphQL の 1 回のみ
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
