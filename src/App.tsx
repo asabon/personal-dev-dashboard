@@ -7,6 +7,7 @@ import type {
 } from './types';
 import { loadSettings, saveSettings, clearSettings, createDefaultSettings } from './services/storage';
 import {
+  GitHubAuthError,
   clearRepositoryVisibilityCache,
   clearRepoRunnersCache,
   fetchRepositoryPRs,
@@ -46,6 +47,7 @@ export function App() {
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [hasFetchedRepos, setHasFetchedRepos] = useState(isMockMode);
+  const [isAuthError, setIsAuthError] = useState(false);
 
   // 表示モード（簡易 / 詳細）。デフォルトはスマホ・タブレット幅なら compact、PCなら expanded
   const [viewMode, setViewMode] = useState<'compact' | 'expanded'>(() => {
@@ -263,10 +265,16 @@ export function App() {
 
       // 1. 自分の全リポジトリ（非アーカイブ・最大100件）を 1 回の GraphQL で一括取得
       let ownedProjects: RepositoryDashboardData[] = [];
+      let detectedAuthError = false;
+      let authErrorMessage: string | null = null;
       const repoFetchErrors: string[] = [];
       try {
         ownedProjects = await fetchViewerOwnedRepositoriesAndPRs(settings.pat);
       } catch (err: any) {
+        if (err instanceof GitHubAuthError) {
+          detectedAuthError = true;
+          authErrorMessage = err.message;
+        }
         const errorMsg = err?.message || '所有リポジトリ情報の取得に失敗しました';
         ownedProjects = projectsRef.current.filter(
           (p) => p.owner.toLowerCase() === settings.username.toLowerCase()
@@ -278,9 +286,11 @@ export function App() {
       const ownedMap = new Map(
         ownedProjects.map((p) => [p.fullName.toLowerCase(), p])
       );
-      const externalRepoNames = settings.repositories.filter(
-        (r) => !ownedMap.has(r.trim().toLowerCase())
-      );
+      const externalRepoNames = detectedAuthError
+        ? []
+        : settings.repositories.filter(
+            (r) => !ownedMap.has(r.trim().toLowerCase())
+          );
 
       const externalProjects = await Promise.all(
         externalRepoNames.map(async (repoFullName) => {
@@ -297,6 +307,10 @@ export function App() {
           try {
             return await fetchRepositoryPRs(settings.pat, owner, name);
           } catch (err: any) {
+            if (err instanceof GitHubAuthError) {
+              detectedAuthError = true;
+              authErrorMessage = err.message;
+            }
             const prevRepo = projectsRef.current.find(
               (p) => p.fullName.toLowerCase() === repoFullName.toLowerCase()
             );
@@ -347,13 +361,41 @@ export function App() {
         addSuccessfulConfiguredRepo(proj.fullName);
       }
 
-      const combinedRepoError =
-        repoFetchErrors.length > 0
+      const combinedRepoError = detectedAuthError
+        ? authErrorMessage
+        : repoFetchErrors.length > 0
           ? `リポジトリ情報の取得で一部エラーが発生しました: ${repoFetchErrors.join(' / ')}`
           : null;
 
       if (refreshGenerationRef.current !== currentGeneration) return;
       setHasFetchedRepos(true);
+      setIsAuthError(detectedAuthError);
+
+      // 認証エラー時は後続の Feature API リクエストも 401 で失敗するためスキップする
+      // グローバルな PAT エラーを各カードへ重複表示しないよう error は null にし、isLoading のみ解除する
+      if (detectedAuthError) {
+        setFeatureStates((previous) => {
+          const next = { ...previous };
+          for (const feature of enabledFeatures) {
+            next[feature.id] = {
+              data: previous[feature.id]?.data ?? null,
+              error: null,
+              isLoading: false,
+            };
+          }
+          return next;
+        });
+        setState((prev) => ({
+          ...prev,
+          projects: mergedProjects,
+          rateLimit: getLatestRateLimit(),
+          isLoading: false,
+          isRefreshing: false,
+          error: combinedRepoError,
+        }));
+        return;
+      }
+
       setState((prev) => ({
         ...prev,
         projects: mergedProjects,
@@ -510,6 +552,7 @@ export function App() {
       });
       setFeatureStates({});
       setHasFetchedRepos(false);
+      setIsAuthError(false);
       setState({
         isLoading: false,
         isRefreshing: false,
@@ -608,23 +651,30 @@ export function App() {
             Boolean(featureStates[feature.id]?.isLoading)
           );
           const isSummaryPending =
-            hasExplicitFeatureLoading ||
-            (!isMockMode &&
-              (!hasFetchedRepos ||
-                enabledDashboardFeatures.some((feature) => {
-                  const featureState = featureStates[feature.id];
-                  return Boolean(!featureState?.error && featureState?.data == null);
-                })));
+            !isAuthError &&
+            (hasExplicitFeatureLoading ||
+              (!isMockMode &&
+                (!hasFetchedRepos ||
+                  enabledDashboardFeatures.some((feature) => {
+                    const featureState = featureStates[feature.id];
+                    return Boolean(!featureState?.error && featureState?.data == null);
+                  }))));
 
           return (
             <DashboardSummaryBar
               systemError={state.error}
-              featureErrors={featureErrors}
+              isAuthError={isAuthError}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              featureErrors={isAuthError ? [] : featureErrors}
               isPending={isSummaryPending}
-              featureAlerts={enabledDashboardFeatures.flatMap((feature) => {
-                const data = featureStates[feature.id]?.data;
-                return data == null ? [] : (feature.getAlerts?.(data) ?? []);
-              })}
+              featureAlerts={
+                isAuthError
+                  ? []
+                  : enabledDashboardFeatures.flatMap((feature) => {
+                      const data = featureStates[feature.id]?.data;
+                      return data == null ? [] : (feature.getAlerts?.(data) ?? []);
+                    })
+              }
             />
           );
         })()}
