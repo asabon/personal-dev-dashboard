@@ -48,6 +48,7 @@ export function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [hasFetchedRepos, setHasFetchedRepos] = useState(isMockMode);
   const [isAuthError, setIsAuthError] = useState(false);
+  const [pendingRecoveryFeatureIds, setPendingRecoveryFeatureIds] = useState<string[]>([]);
 
   // 表示モード（簡易 / 詳細）。デフォルトはスマホ・タブレット幅なら compact、PCなら expanded
   const [viewMode, setViewMode] = useState<'compact' | 'expanded'>(() => {
@@ -374,6 +375,7 @@ export function App() {
       // 認証エラー時は後続の Feature API リクエストも 401 で失敗するためスキップする
       // グローバルな PAT エラーを各カードへ重複表示しないよう error は null にし、isLoading のみ解除する
       if (detectedAuthError) {
+        setPendingRecoveryFeatureIds(enabledFeatures.map((feature) => feature.id));
         setFeatureStates((previous) => {
           const next = { ...previous };
           for (const feature of enabledFeatures) {
@@ -429,6 +431,11 @@ export function App() {
               ...previous,
               [feature.id]: { data, error: null, isLoading: false },
             }));
+            setPendingRecoveryFeatureIds((previous) =>
+              previous.includes(feature.id)
+                ? previous.filter((id) => id !== feature.id)
+                : previous
+            );
           } catch (err: any) {
             if (refreshGenerationRef.current !== currentGeneration) return;
             console.warn(`Dashboard feature (${feature.id}) fetch failed:`, err);
@@ -440,6 +447,11 @@ export function App() {
                 isLoading: false,
               },
             }));
+            setPendingRecoveryFeatureIds((previous) =>
+              previous.includes(feature.id)
+                ? previous.filter((id) => id !== feature.id)
+                : previous
+            );
           }
         })
       );
@@ -553,6 +565,7 @@ export function App() {
       setFeatureStates({});
       setHasFetchedRepos(false);
       setIsAuthError(false);
+      setPendingRecoveryFeatureIds([]);
       setState({
         isLoading: false,
         isRefreshing: false,
@@ -650,9 +663,13 @@ export function App() {
           const hasExplicitFeatureLoading = enabledDashboardFeatures.some((feature) =>
             Boolean(featureStates[feature.id]?.isLoading)
           );
+          const hasPendingRecovery = enabledDashboardFeatures.some((feature) =>
+            pendingRecoveryFeatureIds.includes(feature.id)
+          );
           const isSummaryPending =
             !isAuthError &&
             (hasExplicitFeatureLoading ||
+              hasPendingRecovery ||
               (!isMockMode &&
                 (!hasFetchedRepos ||
                   enabledDashboardFeatures.some((feature) => {
@@ -668,7 +685,7 @@ export function App() {
               featureErrors={isAuthError ? [] : featureErrors}
               isPending={isSummaryPending}
               featureAlerts={
-                isAuthError
+                isAuthError || hasPendingRecovery
                   ? []
                   : enabledDashboardFeatures.flatMap((feature) => {
                       const data = featureStates[feature.id]?.data;
