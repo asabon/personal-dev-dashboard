@@ -10,6 +10,8 @@ import type { FeatureAlert } from '../features/types';
 interface DashboardSummaryBarProps {
   featureAlerts?: FeatureAlert[];
   systemError?: string | null;
+  isAuthError?: boolean;
+  onOpenSettings?: () => void;
   featureErrors?: string[];
   isPending?: boolean;
 }
@@ -20,6 +22,8 @@ interface DashboardSummaryBarProps {
 export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
   featureAlerts = [],
   systemError = null,
+  isAuthError = false,
+  onOpenSettings,
   featureErrors = [],
   isPending = false,
 }) => {
@@ -80,15 +84,26 @@ export const DashboardSummaryBar: React.FC<DashboardSummaryBarProps> = ({
         </div>
       )}
 
-      {hasSystemError && (
-        <div
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
-          title={systemError ?? undefined}
-        >
-          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-          <span>リポジトリ取得エラー</span>
-        </div>
-      )}
+      {hasSystemError &&
+        (isAuthError && onOpenSettings ? (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-semibold shrink-0 transition-all active:scale-95 cursor-pointer"
+            title={systemError ?? undefined}
+          >
+            <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span>PAT が無効・期限切れ（設定を開く）</span>
+          </button>
+        ) : (
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold shrink-0"
+            title={systemError ?? undefined}
+          >
+            <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span>{isAuthError ? 'PAT が無効・期限切れ' : 'リポジトリ取得エラー'}</span>
+          </div>
+        ))}
 
       {hasFeatureError && (
         <div

@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  GitHubAuthError,
   clearRepositoryVisibilityCache,
   clearRepoRunnersCache,
   fetchActionsUsage,
   fetchOrgActionsUsage,
+  fetchRepositoryPRs,
   fetchViewerOwnedRepositoriesAndPRs,
   selectActiveRepositoriesForPolling,
 } from './githubApi';
@@ -533,5 +535,23 @@ describe('githubApi - Actions 使用量および倍率計算テスト', () => {
     expect(selected).toContain('asabon/active-repo');
     expect(selected).not.toContain('asabon/old-fork');
     expect(selected).not.toContain('asabon/dormant-2023');
+  });
+
+  it('fetchViewerOwnedRepositoriesAndPRs は HTTP 401 の場合に GitHubAuthError と分かりやすいメッセージを投げること', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('', { status: 401 }));
+
+    await expect(fetchViewerOwnedRepositoriesAndPRs(TEST_PAT)).rejects.toThrow(GitHubAuthError);
+    await expect(fetchViewerOwnedRepositoriesAndPRs(TEST_PAT)).rejects.toThrow(
+      'トークンが無効または有効期限切れです。設定（⚙️）から PAT を更新してください。'
+    );
+  });
+
+  it('fetchRepositoryPRs は HTTP 401 の場合に GitHubAuthError と分かりやすいメッセージを投げること', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('', { status: 401 }));
+
+    await expect(fetchRepositoryPRs(TEST_PAT, 'owner', 'repo')).rejects.toThrow(GitHubAuthError);
+    await expect(fetchRepositoryPRs(TEST_PAT, 'owner', 'repo')).rejects.toThrow(
+      'トークンが無効または有効期限切れです。設定（⚙️）から PAT を更新してください。'
+    );
   });
 });
